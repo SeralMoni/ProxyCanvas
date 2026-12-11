@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
+from pathlib import Path
 
 from flask import Blueprint, jsonify, request, send_file
 
 import config
 from services import reference_library
-from services.reference_inputs import import_remote_reference_image
+from services.reference_inputs import import_remote_reference_asset
 
 
 references_bp = Blueprint("references", __name__)
@@ -23,14 +25,14 @@ def upload_reference_image():
                 data,
                 filename=file.filename or "reference.png",
                 content_type=file.content_type or "image/png",
+                new_entry=True,
             )
             return jsonify({"success": True, "data": asset.to_dict()})
 
         payload = request.get_json(silent=True) or {}
         url = str(payload.get("url") or "").strip() if isinstance(payload, dict) else ""
         if url.startswith(("http://", "https://")):
-            imported = import_remote_reference_image(url, timeout=60, name=payload.get("name"))
-            asset = reference_library.get_reference(imported.ref_id or "")
+            asset = import_remote_reference_asset(url, timeout=60, name=payload.get("name"), new_entry=True)
             return jsonify({"success": True, "data": asset.to_dict()})
 
         return jsonify({"success": False, "error": {"message": "No file or URL provided"}}), 400
@@ -43,8 +45,10 @@ def list_reference_images():
     try:
         limit = _clamp_int(request.args.get("limit"), default=120, minimum=1, maximum=500)
         offset = _clamp_int(request.args.get("offset"), default=0, minimum=0, maximum=1_000_000)
-        refs = reference_library.list_references(limit=limit, offset=offset)
-        return jsonify({"success": True, "data": refs, "total": reference_library.count_references()})
+        before = request.args.get("before", type=int)
+        refs = reference_library.list_references(limit=limit + 1, offset=offset, before=before)
+        return jsonify({"success": True, "data": refs[:limit], "has_more": len(refs) > limit,
+                        "total": reference_library.count_references()})
     except Exception as exc:
         return jsonify({"success": False, "error": {"message": str(exc)}}), 500
 
@@ -78,10 +82,14 @@ def serve_reference_thumbnail(ref_id: str):
 @references_bp.route("/api/reference-images/<ref_id>", methods=["DELETE"])
 def delete_reference_image(ref_id: str):
     try:
-        if _is_reference_used_by_active_job(ref_id):
-            return jsonify({"success": False, "error": {"message": "该参考图正在被运行中的任务使用，暂时不能删除"}}), 409
-        reference_library.delete_reference(ref_id)
+        entry_id = request.args.get("entry_id", type=int)
+        if "entry_id" in request.args and (entry_id is None or entry_id < 1):
+            return jsonify({"success": False, "error": {"message": "Invalid reference entry"}}), 400
+        reference_library.delete_reference(ref_id, entry_id=entry_id, in_use=_is_reference_used_by_active_job,
+                                           used_in_history=_is_reference_used_in_history)
         return jsonify({"success": True})
+    except reference_library.ReferenceInUseError as exc:
+        return jsonify({"success": False, "error": {"message": str(exc)}}), 409
     except FileNotFoundError:
         return jsonify({"success": False, "error": {"message": "Reference image not found"}}), 404
     except Exception as exc:
@@ -97,26 +105,34 @@ def _clamp_int(value, *, default: int, minimum: int, maximum: int) -> int:
 
 
 def _is_reference_used_by_active_job(ref_id: str) -> bool:
-    connection = None
-    try:
-        normalized = reference_library.normalize_ref_id(ref_id)
-        connection = sqlite3.connect(config.JOBS_DB_PATH)
-        rows = connection.execute(
-            "SELECT input_images_json FROM jobs WHERE status IN ('queued', 'submitting', 'running', 'saving')"
-        ).fetchall()
-    except Exception:
-        return False
-    finally:
-        if connection is not None:
-            connection.close()
+    return _has_reference(config.JOBS_DB_PATH, """
+        SELECT input_images_json FROM jobs
+        WHERE status IN ('queued', 'submitting', 'running', 'saving') AND instr(lower(input_images_json), ?) > 0
+    """, ref_id)
 
-    for (raw_images,) in rows:
-        try:
-            images = json.loads(raw_images or "[]")
-        except json.JSONDecodeError:
-            continue
-        if _images_contain_ref(images, normalized):
-            return True
+
+def _is_reference_used_in_history(ref_id: str) -> bool:
+    return _has_reference(config.JOBS_DB_PATH, """
+        SELECT input_images_json FROM jobs WHERE instr(lower(input_images_json), ?) > 0
+    """, ref_id) or _has_reference(config.GALLERY_DB_PATH, """
+        SELECT extra_json FROM gallery_images WHERE instr(lower(extra_json), ?) > 0
+    """, ref_id, field="inputImages")
+
+
+def _has_reference(db_path: str, query: str, ref_id: str, *, field: str | None = None) -> bool:
+    path = Path(db_path)
+    if not path.exists():
+        return False
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as connection:
+        for (raw,) in connection.execute(query, (ref_id,)):
+            try:
+                data = json.loads(raw)
+            except (TypeError, ValueError):
+                # The candidate contains this ID, so keep the asset if its record is unreadable.
+                return True
+            images = data.get(field) if field and isinstance(data, dict) else data
+            if _images_contain_ref(images, ref_id):
+                return True
     return False
 
 
@@ -125,8 +141,10 @@ def _images_contain_ref(images, ref_id: str) -> bool:
         return False
     for item in images:
         if isinstance(item, dict):
-            if str(item.get("ref_id") or "").lower() == ref_id:
+            if str(item.get("ref_id") or "").strip().lower() == ref_id:
                 return True
-            if reference_library.ref_id_from_url(str(item.get("url") or "")) == ref_id:
+            if any(reference_library.ref_id_from_url(item.get(key)) == ref_id for key in ("url", "public_url")):
                 return True
+        elif isinstance(item, str) and reference_library.ref_id_from_url(item) == ref_id:
+            return True
     return False

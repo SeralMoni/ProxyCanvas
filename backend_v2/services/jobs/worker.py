@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from services.jobs.providers import HotgenAdapter, ProviderAdapter, ProviderTimeout, SousakuAdapter
+from services.jobs.providers.base import ProviderCancelled
 from services.jobs.store import JobStore
 
 
@@ -90,10 +91,15 @@ class JobWorker:
 
             self._log("JOB", "开始执行", "INFO", job=job_id[:12], provider=provider)
             result = adapter.run(job, self.store)
+            current = self.store.get_job(job_id)
+            if not current or current.get("status") == "cancelled":
+                return
             self.store.finish_job(job_id, "succeeded", result=result)
             requested = _requested_image_count(job)
             succeeded = len(result)
             self._log("JOB", "任务完成", "OK", job=job_id[:12], provider=provider, images=f"{succeeded}/{requested}")
+        except ProviderCancelled:
+            self._log("JOB", "已停止任务查询", "INFO", job=job_id[:12], provider=provider)
         except ProviderTimeout as exc:
             self.store.finish_job(job_id, "timeout", error=str(exc))
             self._log("JOB", "任务超时", "ERROR", job=job_id[:12], provider=provider, error=exc)

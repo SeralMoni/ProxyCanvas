@@ -1,9 +1,9 @@
-import { Search, Calendar, Star, Tag, ChevronRight, ChevronDown, ImagePlus } from 'lucide-react';
+import { Search, Calendar, Star, Tag, ChevronRight, ChevronDown, ImagePlus, Check } from 'lucide-react';
 import { AnimatePresence } from 'framer-motion';
 import { useStore } from '../../store';
-import { format } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import type { ImageItem } from '../../types';
 import { SettingsPanel } from '../features/SettingsPanel';
 import { ImportGalleryModal } from '../features/ImportGalleryModal';
@@ -11,7 +11,7 @@ import { ImportGalleryModal } from '../features/ImportGalleryModal';
 // ─── Types for grouped date structure ───────────────────────────
 interface DayEntry {
     day: string;    // 'dd'
-    dateStr: string; // 'yyyy-MM-dd' (for creating Date object)
+    dateStr: string; // Local calendar date: yyyy-MM-dd.
     count: number;
 }
 
@@ -89,13 +89,13 @@ function buildGroupedDates(images: ImageItem[]): YearGroup[] {
 // ─── DatePickerDropdown sub-component ───────────────────────────
 function DatePickerDropdown({
     groupedDates,
-    selectedDate,
-    onSelectDate,
+    selectedDates,
+    onSelectDates,
     onClear,
 }: {
     groupedDates: YearGroup[];
-    selectedDate: Date | null;
-    onSelectDate: (dateStr: string) => void;
+    selectedDates: string[];
+    onSelectDates: (dates: string[], multi: boolean) => void;
     onClear: () => void;
 }) {
     // Default: expand the most recent year and its most recent month
@@ -129,19 +129,35 @@ function DatePickerDropdown({
         });
     }, []);
 
-    const selectedDateStr = selectedDate ? format(selectedDate, 'yyyy-MM-dd') : '';
+    const selectedDateSet = useMemo(() => new Set(selectedDates), [selectedDates]);
+    const selectionState = (dates: string[]): boolean | 'mixed' => {
+        const selectedCount = dates.filter((date) => selectedDateSet.has(date)).length;
+        return selectedCount === 0 ? false : selectedCount === dates.length ? true : 'mixed';
+    };
+    const rowClassName = (selection: boolean | 'mixed', grouped = false) =>
+        `flex w-full items-center gap-1.5 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--border-accent)] ${grouped && selection === true ? '' : 'rounded-lg'} ${selection === true
+            ? `${grouped ? '' : 'bg-[var(--option-bg-active)]'} text-[var(--accent-primary)]`
+            : selection === 'mixed'
+                ? 'text-[var(--accent-primary)] hover:bg-[var(--bg-card-hover)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-primary)]'}`;
+    const selectionIndicator = (selection: boolean | 'mixed') => (
+        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center" aria-hidden="true">
+            {selection === true && <Check className="h-3.5 w-3.5" />}
+            {selection === 'mixed' && <span className="h-2 w-2 rounded-[1px] bg-current" />}
+        </span>
+    );
 
     return (
-        <div className="absolute left-1/2 top-full mt-2 min-w-[210px] max-h-[26rem] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-popover)] p-2 shadow-[var(--shadow-card)] backdrop-blur-xl animate-fade-in">
+        <div className="absolute left-1/2 top-full mt-2 min-w-[210px] max-h-[26rem] -translate-x-1/2 select-none overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-popover)] p-2 shadow-[var(--shadow-card)] backdrop-blur-xl animate-fade-in">
             {/* Clear filter */}
             <button
                 onClick={onClear}
                 className="mb-1 flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-primary)]"
             >
                 <span>全部日期</span>
-                {selectedDate && (
+                {selectedDates.length > 0 && (
                     <span className="rounded-full bg-[var(--accent-primary)]/15 px-2 py-0.5 text-xs text-[var(--accent-primary)]">
-                        已筛选
+                        {selectedDates.length}
                     </span>
                 )}
             </button>
@@ -149,12 +165,22 @@ function DatePickerDropdown({
 
             {groupedDates.map((yearGroup) => {
                 const yearExpanded = expandedYears.has(yearGroup.year);
+                const yearDates = yearGroup.months.flatMap((month) => month.days.map((day) => day.dateStr));
+                const yearSelection = selectionState(yearDates);
                 return (
-                    <div key={yearGroup.year}>
+                    <div key={yearGroup.year} className="mt-1 flex flex-col gap-1">
                         {/* Year row */}
                         <button
-                            onClick={() => toggleYear(yearGroup.year)}
-                            className="mt-1 flex w-full items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-card-hover)]"
+                            onClick={(event) => {
+                                if (event.ctrlKey || event.metaKey) {
+                                    onSelectDates(yearDates, true);
+                                } else {
+                                    toggleYear(yearGroup.year);
+                                }
+                            }}
+                            aria-expanded={yearExpanded}
+                            aria-pressed={yearSelection}
+                            className={`${rowClassName(yearSelection)} px-3 font-medium`}
                         >
                             {yearExpanded
                                 ? <ChevronDown className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
@@ -163,18 +189,40 @@ function DatePickerDropdown({
                             <span className="text-xs text-[var(--text-muted)] tabular-nums">
                                 {yearGroup.count}
                             </span>
+                            {selectionIndicator(yearSelection)}
                         </button>
 
                         {/* Months */}
                         {yearExpanded && yearGroup.months.map((monthGroup) => {
                             const monthKey = `${yearGroup.year}-${monthGroup.month}`;
                             const monthExpanded = expandedMonths.has(monthKey);
+                            const monthDates = monthGroup.days.map((day) => day.dateStr);
+                            const monthSelection = selectionState(monthDates);
+                            // Adjacent selected rows share one background and outline.
+                            const dayGroups: { selected: boolean; days: DayEntry[] }[] = [];
+                            monthGroup.days.forEach((day) => {
+                                const selected = selectedDateSet.has(day.dateStr);
+                                const previous = dayGroups[dayGroups.length - 1];
+                                if (previous?.selected === selected) {
+                                    previous.days.push(day);
+                                } else {
+                                    dayGroups.push({ selected, days: [day] });
+                                }
+                            });
                             return (
-                                <div key={monthKey}>
+                                <div key={monthKey} className="flex flex-col gap-1">
                                     {/* Month row */}
                                     <button
-                                        onClick={() => toggleMonth(monthKey)}
-                                        className="flex w-full items-center gap-1.5 rounded-xl py-1.5 pl-7 pr-3 text-sm text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-primary)]"
+                                        onClick={(event) => {
+                                            if (event.ctrlKey || event.metaKey) {
+                                                onSelectDates(monthDates, true);
+                                            } else {
+                                                toggleMonth(monthKey);
+                                            }
+                                        }}
+                                        aria-expanded={monthExpanded}
+                                        aria-pressed={monthSelection}
+                                        className={`${rowClassName(monthSelection)} pl-7 pr-3`}
                                     >
                                         {monthExpanded
                                             ? <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
@@ -183,27 +231,37 @@ function DatePickerDropdown({
                                         <span className="text-xs text-[var(--text-muted)] tabular-nums">
                                             {monthGroup.count}
                                         </span>
+                                        {selectionIndicator(monthSelection)}
                                     </button>
 
                                     {/* Days */}
-                                    {monthExpanded && monthGroup.days.map((dayEntry) => {
-                                        const isSelected = dayEntry.dateStr === selectedDateStr;
-                                        return (
-                                            <button
-                                                key={dayEntry.dateStr}
-                                                onClick={() => onSelectDate(dayEntry.dateStr)}
-                                                className={`flex w-full items-center gap-1.5 rounded-xl py-1.5 pl-14 pr-3 text-sm transition-all ${isSelected
-                                                    ? 'bg-[var(--accent-primary)]/16 text-[var(--accent-primary)] shadow-[inset_0_0_0_1px_rgba(244,63,94,0.22)]'
-                                                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-primary)]'
-                                                    }`}
-                                            >
-                                                <span className="flex-1 text-left">{parseInt(dayEntry.day)}日</span>
-                                                <span className="text-xs text-[var(--text-muted)] tabular-nums">
-                                                    {dayEntry.count}
-                                                </span>
-                                            </button>
-                                        );
-                                    })}
+                                    {monthExpanded && (
+                                        <div className="flex flex-col gap-1">
+                                            {dayGroups.map((group) => (
+                                                <div
+                                                    key={group.days[0].dateStr}
+                                                    className={group.selected
+                                                        ? 'overflow-hidden rounded-lg bg-[var(--option-bg-active)] ring-1 ring-inset ring-[var(--border-accent)]'
+                                                        : undefined}
+                                                >
+                                                    {group.days.map((dayEntry) => (
+                                                        <button
+                                                            key={dayEntry.dateStr}
+                                                            onClick={(event) => onSelectDates([dayEntry.dateStr], event.ctrlKey || event.metaKey)}
+                                                            aria-pressed={group.selected}
+                                                            className={`${rowClassName(group.selected, true)} pl-14 pr-3`}
+                                                        >
+                                                            <span className="flex-1 text-left">{parseInt(dayEntry.day)}日</span>
+                                                            <span className="text-xs text-[var(--text-muted)] tabular-nums">
+                                                                {dayEntry.count}
+                                                            </span>
+                                                            {selectionIndicator(group.selected)}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             );
                         })}
@@ -218,7 +276,7 @@ function DatePickerDropdown({
 export function TopNav() {
     const filters = useStore((s) => s.filters);
     const setSearchQuery = useStore((s) => s.setSearchQuery);
-    const setSelectedDate = useStore((s) => s.setSelectedDate);
+    const setSelectedDates = useStore((s) => s.setSelectedDates);
     const setSelectedTags = useStore((s) => s.setSelectedTags);
     const toggleFavoritesOnly = useStore((s) => s.toggleFavoritesOnly);
     const allTags = useStore((s) => s.allTags);
@@ -226,6 +284,9 @@ export function TopNav() {
     const backendCapabilities = useStore((s) => s.backendCapabilities);
 
     const [showCalendar, setShowCalendar] = useState(false);
+    const [draftDates, setDraftDates] = useState<string[]>([]);
+    const draftDatesRef = useRef<string[]>([]);
+    const dateFilterRef = useRef<HTMLDivElement>(null);
     const [showTagFilter, setShowTagFilter] = useState(false);
     const [showImportModal, setShowImportModal] = useState(false);
     const [showImportHint, setShowImportHint] = useState(false);
@@ -233,15 +294,60 @@ export function TopNav() {
     // Build grouped date structure
     const groupedDates = useMemo(() => buildGroupedDates(images), [images]);
 
-    const handleSelectDate = useCallback((dateStr: string) => {
-        setSelectedDate(new Date(dateStr));
+    const closeCalendar = useCallback(() => {
+        setSelectedDates(draftDatesRef.current);
         setShowCalendar(false);
-    }, [setSelectedDate]);
+    }, [setSelectedDates]);
+
+    const handleCalendarToggle = useCallback(() => {
+        if (showCalendar) {
+            closeCalendar();
+            return;
+        }
+        const dates = [...filters.selectedDates];
+        draftDatesRef.current = dates;
+        setDraftDates(dates);
+        setShowCalendar(true);
+    }, [closeCalendar, filters.selectedDates, showCalendar]);
+
+    const handleSelectDates = useCallback((selected: string[], multi: boolean) => {
+        if (selected.length === 0) return;
+        if (multi) {
+            const current = new Set(draftDatesRef.current);
+            const remove = selected.every((date) => current.has(date));
+            selected.forEach((date) => {
+                if (remove) current.delete(date);
+                else current.add(date);
+            });
+            const dates = [...current].sort();
+            draftDatesRef.current = dates;
+            setDraftDates(dates);
+            return;
+        }
+        const dates = [...new Set(selected)].sort();
+        draftDatesRef.current = dates;
+        setDraftDates(dates);
+        setSelectedDates(dates);
+        setShowCalendar(false);
+    }, [setSelectedDates]);
 
     const handleClearDate = useCallback(() => {
-        setSelectedDate(null);
+        draftDatesRef.current = [];
+        setDraftDates([]);
+        setSelectedDates([]);
         setShowCalendar(false);
-    }, [setSelectedDate]);
+    }, [setSelectedDates]);
+
+    useEffect(() => {
+        if (!showCalendar) return;
+        const handleOutsideClick = (event: PointerEvent) => {
+            if (event.target instanceof Node && !dateFilterRef.current?.contains(event.target)) {
+                closeCalendar();
+            }
+        };
+        document.addEventListener('pointerdown', handleOutsideClick);
+        return () => document.removeEventListener('pointerdown', handleOutsideClick);
+    }, [closeCalendar, showCalendar]);
 
     return (
         <nav className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-nav)] backdrop-blur-xl">
@@ -260,27 +366,28 @@ export function TopNav() {
                     </div>
 
                     {/* Date Filter */}
-                    <div className="relative">
+                    <div ref={dateFilterRef} className="relative">
                         <button
-                            onClick={() => setShowCalendar(!showCalendar)}
-                            className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-colors ${filters.selectedDate
+                            onClick={handleCalendarToggle}
+                            aria-expanded={showCalendar}
+                            className={`flex items-center gap-2 px-3 py-2 rounded-lg border transition-colors ${filters.selectedDates.length > 0
                                 ? 'bg-[var(--accent-primary)]/20 border-[var(--accent-primary)] text-[var(--accent-primary)]'
                                 : 'bg-[var(--bg-secondary)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]'
                                 }`}
                         >
                             <Calendar className="w-4 h-4" />
                             <span className="text-sm">
-                                {filters.selectedDate
-                                    ? format(filters.selectedDate, 'M月d日', { locale: zhCN })
-                                    : '日期'}
+                                {filters.selectedDates.length === 1
+                                    ? format(parseISO(filters.selectedDates[0]), 'M月d日', { locale: zhCN })
+                                    : filters.selectedDates.length > 1 ? `已选 ${filters.selectedDates.length} 天` : '日期'}
                             </span>
                         </button>
 
                         {showCalendar && (
                             <DatePickerDropdown
                                 groupedDates={groupedDates}
-                                selectedDate={filters.selectedDate}
-                                onSelectDate={handleSelectDate}
+                                selectedDates={draftDates}
+                                onSelectDates={handleSelectDates}
                                 onClear={handleClearDate}
                             />
                         )}

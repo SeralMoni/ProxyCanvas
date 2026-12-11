@@ -84,6 +84,18 @@ email@outlook.com----password----refresh_token----client_id
   python -m auto_token_tool.cli
   ```
 
+### 托管渠道登录态导入
+
+这些脚本会打开可见浏览器，手动登录后自动读取浏览器登录态，并 merge 到 ProxyCanvas 配置。
+
+```text
+run_weavy.bat   -> data/weavy/accounts.json   -> config/weavy_config.json
+run_kavilo.bat  -> data/kavilo/accounts.json  -> config/kavilo_accounts.json
+run_oiioii.bat  -> data/oiioii/accounts.json  -> config/oiioii_accounts.json
+```
+
+OiiOii 读取的是 Supabase `sb-spb-auth-token`。默认成功后浏览器会保持打开；需要成功后自动关闭可追加 `--close-on-success`。
+
 ### 3. 方式 B：作为 SDK 集成
 在你的 Python 项目中，将本项目的 `src` 目录加入路径后，直接调用接口：
 

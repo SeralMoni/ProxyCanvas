@@ -11,14 +11,14 @@ rem If you use conda, set the env name yourself, for example:
 rem set "BACKEND_CONDA_ENV=my_env"
 rem set "CHATGPT2API_CONDA_ENV=my_env"
 
-set "BACKEND_CONDA_ENV=zimg"
+set "BACKEND_CONDA_ENV="
 set "BACKEND_CMD=python -u app.py"
 
 rem Optional external service: CLIProxyAPI.
 rem Leave CLIPROXY_DIR empty to skip it.
 rem Example:
 rem set "CLIPROXY_DIR=D:\apps\CLIProxyAPI"
-set "CLIPROXY_DIR=F:\CLIProxyAPI_6.10.9_windows_amd64"
+set "CLIPROXY_DIR="
 set "CLIPROXY_EXE=cli-proxy-api.exe"
 set "CLIPROXY_CMD=go run ./cmd/server"
 
@@ -30,15 +30,18 @@ rem set "CHATGPT2API_CONDA_ENV=my_env"
 rem set "CHATGPT2API_CMD=python -u main.py"
 rem If your ChatGPT2API project uses uv, you can use:
 rem set "CHATGPT2API_CMD=uv run main.py"
-set "CHATGPT2API_DIR=F:\CodeProject\chatgpt2api"
-set "CHATGPT2API_CONDA_ENV=zimg"
+set "CHATGPT2API_DIR="
+set "CHATGPT2API_CONDA_ENV="
 set "CHATGPT2API_CMD=python -m uvicorn main:app --host 127.0.0.1 --port 8010 --no-access-log --log-level info"
 
 set "BACKEND_DIR=%~dp0backend_v2"
 set "FRONTEND_DIR=%~dp0frontend_v2"
 
 if defined CLIPROXY_DIR (
-    if exist "%CLIPROXY_DIR%\%CLIPROXY_EXE%" (
+    powershell -NoProfile -Command "if (Get-NetTCPConnection -State Listen -LocalPort 8317 -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" >nul 2>&1
+    if not errorlevel 1 (
+        echo CLIProxyAPI is already listening on port 8317, skipped.
+    ) else if exist "%CLIPROXY_DIR%\%CLIPROXY_EXE%" (
         echo Starting CLIProxyAPI...
         start "CLIProxyAPI" cmd /k "cd /d ""%CLIPROXY_DIR%"" && %CLIPROXY_EXE%"
     ) else if exist "%CLIPROXY_DIR%\cmd\server\main.go" (

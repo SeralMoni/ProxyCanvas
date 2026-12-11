@@ -13,6 +13,7 @@ from typing import Any
 from services.jobs.payloads.apimart import translate as translate_apimart
 from services.jobs.payloads.cliproxy import translate as translate_cliproxy
 from services.jobs.payloads.common import (
+    apply_payload_mapping,
     flatten_payload,
     has_control,
     image_count,
@@ -26,11 +27,21 @@ from services.jobs.payloads.common import (
 from services.jobs.payloads.nanobanana2 import translate as translate_nanobanana2
 from services.jobs.payloads.openai import translate as translate_openai
 from services.jobs.payloads.sousaku import translate as translate_sousaku
+from services.jobs.payloads.wavespeed import translate as translate_wavespeed
 
 
-def translate_provider_payload(provider: str, payload: dict[str, Any]) -> dict[str, Any]:
+def translate_provider_payload(provider: str, payload: dict[str, Any], *, provider_config: dict[str, Any] | None = None) -> dict[str, Any]:
     provider = str(provider or "").strip().lower()
     source = flatten_payload(payload)
+    if provider == "wavespeed" and provider_config is None:
+        import config
+
+        provider_config = config.normalized_providers_settings().get("providers", {}).get(provider, {})
+    if provider_config is not None and provider_config.get("type") == "wavespeed":
+        # Resolve the server-owned schema; client model_config cannot replace routes or controls.
+        model = str(source.get("model") or provider_config.get("defaultModel") or "")
+        model_config = lookup_model_config(provider, model, provider_config=provider_config)
+        return translate_wavespeed(source, model=model, model_config=model_config)
     request_config = request_model_config(source)
     model = model_value(provider, source, request_config)
     model_config = lookup_model_config(provider, model) or request_config
@@ -58,7 +69,7 @@ def translate_provider_payload(provider: str, payload: dict[str, Any]) -> dict[s
             translated[key] = source[key]
     if model:
         translated["model"] = model
-    _apply_payload_mapping(translated, source, model_config)
+    apply_payload_mapping(translated, source, model_config)
     if has_control(model_config, "imageCount") and n:
         translated[_payload_target_for(model_config, "imageCount", "n")] = n
     if has_control(model_config, "ratio"):
@@ -77,20 +88,6 @@ def translate_provider_payload(provider: str, payload: dict[str, Any]) -> dict[s
         translated[_payload_target_for(model_config, "quality", "quality")] = quality or "high"
         translated["moderation"] = source.get("moderation") or "low"
     return strip_schema_fields(translated)
-
-
-def _apply_payload_mapping(translated: dict[str, Any], source: dict[str, Any], model_config: dict[str, Any]) -> None:
-    mapping = payload_config(model_config)
-    if not isinstance(mapping, dict):
-        return
-    for target, source_key in mapping.items():
-        if target == "pixelSizeMap":
-            continue
-        source_name = str(source_key or "").strip()
-        if not source_name:
-            continue
-        if source_name in source and source[source_name] is not None:
-            translated[str(target)] = source[source_name]
 
 
 def _payload_target_for(model_config: dict[str, Any], key: str, fallback: str) -> str:

@@ -10,7 +10,7 @@ export interface ImageItem {
     width?: number;
     height?: number;
     prompt: string;
-    apiType: 'apimart' | 'openai' | 'nanobanana2' | 'cliproxy' | 'sousaku' | 'other' | string;
+    apiType: 'apimart' | 'openai' | 'nanobanana2' | 'cliproxy' | 'sousaku' | 'hotgen' | 'weavy' | 'kavilo' | 'oiioii' | 'other' | string;
     params: GenerateParams;
     createdAt: string;
     originalUrl?: string;
@@ -27,15 +27,23 @@ export interface ReferenceImageInput {
     ref_id?: string;
     public_url?: string;
     name?: string;
+    role?: 'style';
 }
 
 // Generation parameters
 export interface GenerateParams {
+    outputFormat?: string;
+    background?: string;
     ratio?: string;      // 1:1, 16:9, etc.
     quality?: string;    // 1K, 2K, 4K / standard, medium, hd
     size?: string;       // Pixel size for legacy providers, or aspect ratio for compatible proxies
     resolution?: string; // 1K, 2K, 4K for APIMart
+    highDefinition?: boolean;
+    referenceImageWeight?: number;
+    stylize?: number;
     moderation?: string; // GPT-Image-2 Official: auto, low
+    complexity?: string; // APIMart GPT-Image-2.6 planning intensity
+    version?: string;    // APIMart GPT-Image-2.6 Ext: flare or sunburst
     imageCount?: number; // 生成数量 1-10
     model?: string;       // Generic model id for configurable providers
     thinkingLevel?: string; // Nanobanana2: "High" or "Minimal"
@@ -114,7 +122,7 @@ export interface TaskStatusResponse {
 // Filter state
 export interface FilterState {
     searchQuery: string;
-    selectedDate: Date | null;
+    selectedDates: string[]; // Local calendar dates: yyyy-MM-dd.
     selectedTags: string[];
     showFavoritesOnly: boolean;
 }
@@ -122,6 +130,7 @@ export interface FilterState {
 // Upload state
 export interface UploadedImage {
     id: string;
+    entryId?: number;
     file?: File;
     name?: string;
     preview: string;

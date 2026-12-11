@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { useShallow } from 'zustand/react/shallow';
 import type { BackendCapabilities, ImageItem, FilterState, UploadedImage, GenerateParams, ThoughtImage } from '../types';
 import { getBackendCapabilities, importReferenceImageUrl, loadBackendSettings, loadGallery, loadReferenceImages, resetBackendSettings, saveBackendSettings, saveToGallery, deleteFromGallery, deleteReferenceImage, updateGalleryTags, uploadReferenceImage } from '../services/api';
+import type { ReferenceImageAsset } from '../services/api';
 import type { AppThemeId } from '../theme/appThemes';
 import { normalizeAppThemeId } from '../theme/appThemes';
 
@@ -165,6 +166,19 @@ const DEFAULT_PER_API_PARAMS: Record<string, GenerateParams> = {
         sousakuAutoOptimize: true,
         imageCount: 1,
     },
+    kavilo: {
+        model: 'gpt-image-2',
+        ratio: '1:1',
+        resolution: '2K',
+        quality: 'medium',
+        imageCount: 1,
+    },
+    oiioii: {
+        model: 'gpt-image-2',
+        ratio: '1:1',
+        resolution: '2K',
+        imageCount: 1,
+    },
 };
 
 const DEFAULT_SELECTED_MODELS: Record<string, string> = {
@@ -174,6 +188,8 @@ const DEFAULT_SELECTED_MODELS: Record<string, string> = {
     apimart: 'gemini-3-pro-image-preview',
     sousaku: 'gpt-image-2',
     hotgen: 'gpt-image-2',
+    kavilo: 'gpt-image-2',
+    oiioii: 'gpt-image-2',
 };
 
 function pickSharedGenerateParams(params: Partial<GenerateParams>): Partial<GenerateParams> {
@@ -242,10 +258,78 @@ function resolveSelectedModel(api: ApiType, state: Pick<AppState, 'selectedModel
     );
 }
 
+const GALLERY_LOAD_PAGE_SIZE = 1000;
+let galleryLoadVersion = 0;
+
+function mergeGalleryPages(existing: ImageItem[], incoming: ImageItem[]) {
+    if (!incoming.length) return existing;
+    const byId = new Map(existing.map((image) => [image.id, image]));
+    for (const image of incoming) {
+        byId.set(image.id, image);
+    }
+    return sortGalleryImages(Array.from(byId.values()));
+}
+
+function libraryImage(ref: ReferenceImageAsset): UploadedImage {
+    return {
+        id: String(ref.entry_id), entryId: ref.entry_id, refId: ref.ref_id,
+        name: ref.name, preview: ref.preview_url || ref.local_url,
+        base64: ref.local_url, localUrl: ref.local_url, publicUrl: ref.public_urls?.apimart?.url,
+        contentType: ref.content_type, size: ref.size, status: 'ready',
+    };
+}
+
+function orderedReferences(images: UploadedImage[]) {
+    return images.sort((a, b) => (a.entryId ?? Infinity) - (b.entryId ?? Infinity));
+}
+
+const pendingReferenceUploads = new Map<string, Promise<string>>();
+const pendingReferenceRemovals = new Set<number>();
+const referencePageReads = new Set<Set<number>>();
+
+async function uploadLibraryImage(source: File | string): Promise<void> {
+    const id = crypto.randomUUID();
+    const remote = typeof source === 'string';
+    const preview = remote ? source : URL.createObjectURL(source);
+    const name = remote ? 'remote-image' : source.name;
+    useStore.setState((state) => ({
+        uploadedImages: [...state.uploadedImages, { id, name, preview, status: 'uploading' }],
+    }));
+    const upload = (remote ? importReferenceImageUrl(source) : uploadReferenceImage(source)).then((ref) => {
+        const ready = libraryImage(ref);
+        useStore.setState((state) => {
+            if (!state.uploadedImages.some((img) => img.id === id)) return {};
+            const alreadyLoaded = state.uploadedImages.some((img) => img.id === ready.id);
+            const others = state.uploadedImages.filter((img) => img.id !== id && img.id !== ready.id);
+            return {
+                uploadedImages: orderedReferences([...others, ready]),
+                selectedReferenceIds: Array.from(new Set([...state.selectedReferenceIds, ready.id])),
+                referenceTotal: state.referenceTotal + (alreadyLoaded ? 0 : 1),
+            };
+        });
+        if (!remote) URL.revokeObjectURL(preview);
+        return ready.id;
+    }).catch((error: unknown) => {
+        useStore.setState((state) => ({
+            uploadedImages: state.uploadedImages.map((img) => img.id === id ? {
+                ...img, status: 'failed', error: error instanceof Error ? error.message : '图片上传失败',
+            } : img),
+        }));
+        return id;
+    });
+    pendingReferenceUploads.set(id, upload);
+    try {
+        await upload;
+    } finally {
+        pendingReferenceUploads.delete(id);
+    }
+}
+
 interface AppState {
     // Images (loaded from backend JSON)
     images: ImageItem[];
     galleryLoaded: boolean;
+    galleryFullyLoaded: boolean;
     backendCapabilities: BackendCapabilities;
     loadBackendCapabilities: () => Promise<void>;
     loadUiSettingsFromServer: () => Promise<void>;
@@ -274,7 +358,7 @@ interface AppState {
     // Filters
     filters: FilterState;
     setSearchQuery: (query: string) => void;
-    setSelectedDate: (date: Date | null) => void;
+    setSelectedDates: (dates: string[]) => void;
     setSelectedTags: (tags: string[]) => void;
     toggleFavoritesOnly: () => void;
 
@@ -291,11 +375,14 @@ interface AppState {
     // Upload state
     uploadedImages: UploadedImage[];
     selectedReferenceIds: string[];
+    referenceCursor: number;
+    referenceTotal: number;
+    referenceHasMore: boolean;
     addUploadedImage: (image: UploadedImage) => void;
     updateUploadedImage: (id: string, updates: Partial<UploadedImage>) => void;
     removeUploadedImage: (id: string) => Promise<void>;
     clearUploadedImages: () => void;
-    loadReferenceImagesFromServer: (options?: { reset?: boolean; limit?: number }) => Promise<{ loaded: number; total: number }>;
+    loadReferenceImagesFromServer: (options?: { reset?: boolean; limit?: number }) => Promise<void>;
     uploadReferenceImages: (files: File[]) => Promise<void>;
     addReferenceUrl: (url: string) => void;
     setSelectedReferenceIds: (ids: string[]) => void;
@@ -358,6 +445,7 @@ export const useStore = create<AppState>()(
             // Images - loaded from backend JSON, NOT persisted to localStorage
             images: [],
             galleryLoaded: false,
+            galleryFullyLoaded: false,
             backendCapabilities: {
                 backendVersion: 'v1',
                 features: {
@@ -402,26 +490,36 @@ export const useStore = create<AppState>()(
             },
 
             loadGalleryFromServer: async () => {
-                if (get().galleryLoaded) return;
-                try {
-                    const data = await loadGallery();
-                    const sorted = sortGalleryImages(data.images);
-                    set({ images: sorted, allTags: deriveTags(sorted), galleryLoaded: true });
-                    console.log(`📦 Loaded ${data.images.length} images from server`);
-                } catch (e) {
-                    console.warn('Failed to load gallery from server:', e);
-                    set({ galleryLoaded: true });
-                }
+                if (galleryLoadVersion !== 0) return;
+                await get().reloadGalleryFromServer();
             },
 
             reloadGalleryFromServer: async () => {
+                const action = galleryLoadVersion === 0 ? 'Loaded' : 'Reloaded';
+                const version = ++galleryLoadVersion;
+                set({ galleryFullyLoaded: false });
                 try {
-                    const data = await loadGallery();
-                    const sorted = sortGalleryImages(data.images);
-                    set({ images: sorted, allTags: deriveTags(sorted), galleryLoaded: true });
-                    console.log(`📦 Reloaded ${data.images.length} images from server`);
+                    const firstPage = await loadGallery({ limit: GALLERY_LOAD_PAGE_SIZE, offset: 0 });
+                    if (version !== galleryLoadVersion) return;
+                    const firstImages = sortGalleryImages(firstPage.images);
+                    set({ images: firstImages, allTags: deriveTags(firstImages), galleryLoaded: true });
+                    console.log(`📦 ${action} ${firstImages.length} gallery images from server`);
+
+                    let offset = firstPage.images.length;
+                    while (firstPage.images.length === GALLERY_LOAD_PAGE_SIZE) {
+                        const page = await loadGallery({ limit: GALLERY_LOAD_PAGE_SIZE, offset });
+                        if (version !== galleryLoadVersion) return;
+                        if (!page.images.length) break;
+                        const merged = mergeGalleryPages(get().images, page.images);
+                        set({ images: merged, allTags: deriveTags(merged) });
+                        offset += page.images.length;
+                        console.log(`📦 ${action} ${offset} gallery images from server`);
+                        if (page.images.length < GALLERY_LOAD_PAGE_SIZE) break;
+                    }
+                    set({ galleryFullyLoaded: true });
                 } catch (e) {
-                    console.warn('Failed to reload gallery from server:', e);
+                    if (version !== galleryLoadVersion) return;
+                    console.warn('Failed to load gallery from server:', e);
                     set({ galleryLoaded: true });
                 }
             },
@@ -655,16 +753,21 @@ export const useStore = create<AppState>()(
             // Filters (NOT persisted)
             filters: {
                 searchQuery: '',
-                selectedDate: null,
+                selectedDates: [],
                 selectedTags: [],
                 showFavoritesOnly: false,
             },
             setSearchQuery: (query) => set((state) => ({
                 filters: { ...state.filters, searchQuery: query }
             })),
-            setSelectedDate: (date) => set((state) => ({
-                filters: { ...state.filters, selectedDate: date }
-            })),
+            setSelectedDates: (dates) => set((state) => {
+                const selectedDates = [...new Set(dates)].sort();
+                if (selectedDates.length === state.filters.selectedDates.length
+                    && selectedDates.every((date, index) => date === state.filters.selectedDates[index])) {
+                    return state;
+                }
+                return { filters: { ...state.filters, selectedDates } };
+            }),
             setSelectedTags: (tags) => set((state) => ({
                 filters: { ...state.filters, selectedTags: tags }
             })),
@@ -774,9 +877,12 @@ export const useStore = create<AppState>()(
                 };
             }),
 
-            // Uploads (NOT persisted)
+            // Reference entries are stored in the backend library.
             uploadedImages: [],
             selectedReferenceIds: [],
+            referenceCursor: 0,
+            referenceTotal: 0,
+            referenceHasMore: false,
             addUploadedImage: (image) => set((state) => ({
                 uploadedImages: [...state.uploadedImages, image]
             })),
@@ -786,200 +892,88 @@ export const useStore = create<AppState>()(
                 )),
             })),
             removeUploadedImage: async (id) => {
+                const pending = pendingReferenceUploads.get(id);
+                const target = pending ? await pending : id;
                 const snapshot = get();
-                const removedImage = snapshot.uploadedImages.find((img) => img.id === id);
-                const wasSelected = snapshot.selectedReferenceIds.includes(id);
+                const image = snapshot.uploadedImages.find((img) => img.id === target);
+                if (!image) return;
+                const entryId = image.entryId;
+                if (entryId !== undefined) pendingReferenceRemovals.add(entryId);
+                set((state) => ({
+                    uploadedImages: state.uploadedImages.filter((img) => img.id !== target),
+                    selectedReferenceIds: state.selectedReferenceIds.filter((item) => item !== target),
+                }));
 
-                // Also clean up mask data when removing an uploaded image
+                try {
+                    if (image.refId && entryId !== undefined) {
+                        await deleteReferenceImage(image.refId, entryId);
+                        for (const removed of referencePageReads) removed.add(entryId);
+                    }
+                } catch (error) {
+                    set((state) => {
+                        const selected = state.selectedReferenceIds.slice();
+                        const previousIndex = snapshot.selectedReferenceIds.indexOf(target);
+                        if (previousIndex >= 0) {
+                            const following = snapshot.selectedReferenceIds.slice(previousIndex + 1);
+                            const nextIndex = selected.findIndex((item) => following.includes(item));
+                            selected.splice(nextIndex < 0 ? selected.length : nextIndex, 0, target);
+                        }
+                        return {
+                            uploadedImages: orderedReferences([...state.uploadedImages, image]),
+                            selectedReferenceIds: selected,
+                        };
+                    });
+                    throw error;
+                } finally {
+                    if (entryId !== undefined) pendingReferenceRemovals.delete(entryId);
+                }
+
                 set((state) => {
-                    const { [id]: _m, ...restMask } = state.maskData;
-                    const { [id]: _f, ...restFeather } = state.maskFeather;
+                    const { [target]: _m, ...restMask } = state.maskData;
+                    const { [target]: _f, ...restFeather } = state.maskFeather;
                     return {
-                        uploadedImages: state.uploadedImages.filter((img) => img.id !== id),
-                        selectedReferenceIds: state.selectedReferenceIds.filter((item) => item !== id),
-                        maskData: restMask,
-                        maskFeather: restFeather,
+                        referenceTotal: Math.max(0, state.referenceTotal - (entryId === undefined ? 0 : 1)),
+                        maskData: restMask, maskFeather: restFeather,
                     };
                 });
-
-                if (!removedImage?.refId) return;
-
-                try {
-                    await deleteReferenceImage(removedImage.refId);
-                } catch (deleteError) {
-                    set((state) => {
-                        if (state.uploadedImages.some((img) => img.id === id)) return {};
-                        return {
-                            uploadedImages: [...state.uploadedImages, removedImage],
-                            selectedReferenceIds: wasSelected
-                                ? Array.from(new Set([...state.selectedReferenceIds, id]))
-                                : state.selectedReferenceIds,
-                        };
-                    });
-                    throw deleteError;
-                }
+                if (image.preview.startsWith('blob:')) URL.revokeObjectURL(image.preview);
             },
-            clearUploadedImages: () => set({ uploadedImages: [], selectedReferenceIds: [], maskData: {}, maskFeather: {} }),
+            clearUploadedImages: () => set({
+                uploadedImages: [], selectedReferenceIds: [], maskData: {}, maskFeather: {},
+                referenceCursor: 0, referenceTotal: 0, referenceHasMore: false,
+            }),
             loadReferenceImagesFromServer: async (options = {}) => {
+                const removed = new Set<number>();
+                referencePageReads.add(removed);
                 try {
-                    const limit = options.limit ?? 120;
-                    const offset = options.reset ? 0 : get().uploadedImages.filter((img) => img.refId).length;
-                    const { items: references, total } = await loadReferenceImages(limit, offset);
+                    const before = options.reset ? undefined : get().referenceCursor || undefined;
+                    const { items, total, hasMore } = await loadReferenceImages(options.limit ?? 120, before);
                     set((state) => {
-                        const nextImages = state.uploadedImages.map((img) => ({ ...img }));
-                        for (const ref of references) {
-                            const restored = {
-                                id: ref.ref_id,
-                                name: ref.name,
-                                preview: ref.preview_url || ref.local_url,
-                                base64: ref.local_url,
-                                refId: ref.ref_id,
-                                localUrl: ref.local_url,
-                                publicUrl: ref.public_urls?.apimart?.url,
-                                contentType: ref.content_type,
-                                size: ref.size,
-                                status: 'ready' as const,
-                            };
-                            const existingIndex = nextImages.findIndex((img) => (
-                                img.refId === ref.ref_id || img.id === ref.ref_id
-                            ));
-                            if (existingIndex >= 0) {
-                                nextImages[existingIndex] = {
-                                    ...nextImages[existingIndex],
-                                    ...restored,
-                                    id: nextImages[existingIndex].id,
-                                };
-                            } else {
-                                nextImages.push(restored);
-                            }
+                        const images = new Map(state.uploadedImages.map((img) => [img.id, img]));
+                        for (const ref of items) {
+                            if (removed.has(ref.entry_id) || pendingReferenceRemovals.has(ref.entry_id)) continue;
+                            const img = libraryImage(ref);
+                            images.set(img.id, img);
                         }
-                        const readyIds = new Set(
-                            nextImages
-                                .filter((img) => Boolean(img.refId || img.localUrl || img.publicUrl || img.base64) && (img.status || 'ready') === 'ready')
-                                .map((img) => img.id),
-                        );
+                        const cursor = items.at(-1)?.entry_id ?? before ?? 0;
+                        const olderPage = !state.referenceCursor || cursor <= state.referenceCursor;
                         return {
-                            uploadedImages: nextImages,
-                            selectedReferenceIds: state.selectedReferenceIds.filter((id) => readyIds.has(id)),
+                            uploadedImages: orderedReferences(Array.from(images.values())),
+                            referenceCursor: olderPage ? cursor : state.referenceCursor,
+                            referenceHasMore: olderPage ? hasMore : state.referenceHasMore,
+                            referenceTotal: total,
                         };
                     });
-                    return { loaded: get().uploadedImages.filter((img) => img.refId).length, total };
-                } catch (error) {
-                    console.error('Failed to load reference library:', error);
-                    return { loaded: get().uploadedImages.filter((img) => img.refId).length, total: 0 };
+                } finally {
+                    referencePageReads.delete(removed);
                 }
             },
             uploadReferenceImages: async (files) => {
-                const fileArray = files.filter((file) => file.type.startsWith('image/'));
-                for (const file of fileArray) {
-                    const id = crypto.randomUUID();
-                    const preview = URL.createObjectURL(file);
-                    set((state) => ({
-                        uploadedImages: [
-                            ...state.uploadedImages,
-                            {
-                                id,
-                                file,
-                                name: file.name,
-                                preview,
-                                status: 'uploading',
-                            },
-                        ],
-                    }));
-
-                    try {
-                        const result = await uploadReferenceImage(file);
-                        set((state) => ({
-                            uploadedImages: state.uploadedImages.map((img) => (
-                                img.id === id
-                                    ? {
-                                        ...img,
-                                        base64: result.local_url,
-                                        refId: result.ref_id,
-                                        localUrl: result.local_url,
-                                        publicUrl: result.public_urls?.apimart?.url,
-                                        contentType: result.content_type,
-                                        size: result.size,
-                                        preview: result.preview_url || result.local_url,
-                                        status: 'ready' as const,
-                                        error: undefined,
-                                    }
-                                    : img
-                            )),
-                            selectedReferenceIds: Array.from(new Set([...state.selectedReferenceIds, id])),
-                        }));
-                    } catch (uploadError) {
-                        console.error('Upload to hosting failed:', uploadError);
-                        set((state) => ({
-                            uploadedImages: state.uploadedImages.map((img) => (
-                                img.id === id
-                                    ? {
-                                        ...img,
-                                        status: 'failed' as const,
-                                        error: uploadError instanceof Error ? uploadError.message : '图片上传失败，请重新上传。',
-                                    }
-                                    : img
-                            )),
-                            selectedReferenceIds: state.selectedReferenceIds.filter((item) => item !== id),
-                        }));
-                    }
+                for (const file of files.filter((item) => item.type.startsWith('image/'))) {
+                    await uploadLibraryImage(file);
                 }
             },
-            addReferenceUrl: (url) => {
-                const id = crypto.randomUUID();
-                set((state) => ({
-                    uploadedImages: [
-                        ...state.uploadedImages,
-                        {
-                            id,
-                            name: 'remote-image',
-                            preview: url,
-                            base64: url,
-                            status: 'uploading',
-                        },
-                    ],
-                }));
-                importReferenceImageUrl(url)
-                    .then((result) => {
-                        set((state) => ({
-                            uploadedImages: state.uploadedImages.map((img) => (
-                                img.id === id
-                                    ? {
-                                        ...img,
-                                        id: result.ref_id,
-                                        name: result.name || 'remote-image',
-                                        preview: result.preview_url || result.local_url,
-                                        base64: result.local_url,
-                                        refId: result.ref_id,
-                                        localUrl: result.local_url,
-                                        publicUrl: result.public_urls?.apimart?.url,
-                                        contentType: result.content_type,
-                                        size: result.size,
-                                        status: 'ready' as const,
-                                        error: undefined,
-                                    }
-                                    : img
-                            )),
-                            selectedReferenceIds: Array.from(new Set([
-                                ...state.selectedReferenceIds.filter((item) => item !== id),
-                                result.ref_id,
-                            ])),
-                        }));
-                    })
-                    .catch((error) => {
-                        set((state) => ({
-                            uploadedImages: state.uploadedImages.map((img) => (
-                                img.id === id
-                                    ? {
-                                        ...img,
-                                        status: 'failed' as const,
-                                        error: error instanceof Error ? error.message : '远程参考图导入失败。',
-                                    }
-                                    : img
-                            )),
-                        }));
-                    });
-            },
+            addReferenceUrl: (url) => { void uploadLibraryImage(url); },
             setSelectedReferenceIds: (ids) => set((state) => {
                 const readyIds = new Set(
                     state.uploadedImages

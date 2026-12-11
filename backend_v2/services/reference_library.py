@@ -8,20 +8,24 @@ import re
 import sqlite3
 import threading
 import time
+from itertools import islice
 from contextlib import contextmanager
 from collections.abc import Iterator
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote
 
 from PIL import Image, ImageOps
 
 import config
-from services.public_uploader import upload_public_image
+from services.public_uploader import PublicUploadResult, upload_public_image
 
 
 _LOCK = threading.RLock()
+_UPLOAD_LOCKS: dict[tuple[str, str], threading.Lock] = {}
+_UPLOAD_EXECUTORS: dict[str, tuple[int, ThreadPoolExecutor]] = {}
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,7 @@ class ReferenceAsset:
     public_urls: dict[str, dict[str, Any]]
     created_at: float
     last_used_at: float
+    entry_id: int | None = None
 
     @property
     def local_url(self) -> str:
@@ -48,6 +53,7 @@ class ReferenceAsset:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "entry_id": self.entry_id,
             "ref_id": self.ref_id,
             "name": self.name,
             "local_url": self.local_url,
@@ -79,7 +85,8 @@ def get_thumbnails_dir() -> Path:
     return get_reference_library_dir() / "thumbs"
 
 
-def save_reference_file(data: bytes, *, filename: str, content_type: str | None = None) -> ReferenceAsset:
+def save_reference_file(data: bytes, *, filename: str, content_type: str | None = None,
+                        new_entry: bool = False, add_to_library: bool = True) -> ReferenceAsset:
     if not data:
         raise ValueError("empty reference image")
     suffix = _suffix_from_content_type(content_type or "") or _suffix_from_filename(filename)
@@ -91,12 +98,14 @@ def save_reference_file(data: bytes, *, filename: str, content_type: str | None 
 
     with _LOCK:
         _ensure_schema()
+        current = _get_record(ref_id)
+        if current:
+            path, content_type, suffix = current.path, current.content_type, current.suffix
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
             tmp_path = path.with_name(f"{path.name}.{os.getpid()}.{time.time_ns()}.tmp")
             tmp_path.write_bytes(data)
             os.replace(tmp_path, path)
-        current = _get_record(ref_id)
         public_urls = current.public_urls if current else {}
         created_at = current.created_at if current else now
         with _connect() as connection:
@@ -130,8 +139,14 @@ def save_reference_file(data: bytes, *, filename: str, content_type: str | None 
                     now,
                 ),
             )
+            entry_id = None
+            if add_to_library and (new_entry or not current):
+                entry_id = connection.execute(
+                    "INSERT INTO reference_entries (ref_id, name) VALUES (?, ?)",
+                    (ref_id, filename or path.name),
+                ).lastrowid
             connection.commit()
-        return get_reference(ref_id, touch=False)
+        return replace(get_reference(ref_id, touch=False), entry_id=entry_id)
 
 
 def get_reference(ref_id: str, *, touch: bool = True) -> ReferenceAsset:
@@ -150,29 +165,36 @@ def get_reference(ref_id: str, *, touch: bool = True) -> ReferenceAsset:
         return asset
 
 
-def list_references(*, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
+def list_references(*, limit: int | None = None, offset: int = 0, before: int | None = None) -> list[dict[str, Any]]:
     with _LOCK:
         _ensure_schema()
         with _connect() as connection:
-            if limit is None:
-                rows = connection.execute("SELECT * FROM reference_assets ORDER BY last_used_at DESC").fetchall()
-            else:
-                rows = connection.execute(
-                    "SELECT * FROM reference_assets ORDER BY last_used_at DESC LIMIT ? OFFSET ?",
-                    (max(1, int(limit)), max(0, int(offset))),
-                ).fetchall()
-        return [_asset_from_row(row).to_dict() for row in rows if _asset_from_row(row).path.exists()]
+            rows = connection.execute(
+                """SELECT a.*, e.entry_id, e.name AS entry_name
+                   FROM reference_entries e JOIN reference_assets a ON a.ref_id = e.ref_id
+                   WHERE e.entry_id < ? ORDER BY e.entry_id DESC""", (before if before is not None else 2**63 - 1,),
+            )
+            present = (row for row in rows if Path(row["path"]).is_file())
+            stop = None if limit is None else offset + limit
+            return [dict(_asset_from_row(row).to_dict(), entry_id=row["entry_id"], name=row["entry_name"])
+                    for row in islice(present, offset, stop)]
 
 
 def count_references() -> int:
     with _LOCK:
         _ensure_schema()
         with _connect() as connection:
-            row = connection.execute("SELECT COUNT(*) AS count FROM reference_assets").fetchone()
+            row = connection.execute("SELECT COUNT(*) AS count FROM reference_entries").fetchone()
         return int(row["count"] or 0) if row else 0
 
 
-def delete_reference(ref_id: str) -> None:
+class ReferenceInUseError(Exception):
+    pass
+
+
+def delete_reference(ref_id: str, *, entry_id: int | None = None,
+                     in_use: Callable[[str], bool] | None = None,
+                     used_in_history: Callable[[str], bool] | None = None) -> None:
     ref_id = normalize_ref_id(ref_id)
     with _LOCK:
         _ensure_schema()
@@ -180,6 +202,21 @@ def delete_reference(ref_id: str) -> None:
         if not asset:
             raise FileNotFoundError(ref_id)
         with _connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if entry_id is None:
+                row = connection.execute("SELECT MIN(entry_id) FROM reference_entries WHERE ref_id = ?", (ref_id,)).fetchone()
+                entry_id = row[0]
+            deleted = connection.execute("DELETE FROM reference_entries WHERE ref_id = ? AND entry_id = ?", (ref_id, entry_id))
+            if not deleted.rowcount:
+                raise FileNotFoundError(ref_id)
+            if connection.execute("SELECT 1 FROM reference_entries WHERE ref_id = ? LIMIT 1", (ref_id,)).fetchone():
+                connection.commit()
+                return
+            if in_use and in_use(ref_id):
+                raise ReferenceInUseError("该参考图正在被运行中的任务使用，暂时不能删除")
+            if used_in_history and used_in_history(ref_id):
+                connection.commit()
+                return
             connection.execute("DELETE FROM reference_assets WHERE ref_id = ?", (ref_id,))
             connection.commit()
         _delete_file(asset.path)
@@ -218,7 +255,9 @@ def normalize_ref_id(value: str) -> str:
     return ref_id
 
 
-def ensure_public_url(ref_item: Any, *, provider: str) -> str:
+def ensure_public_url(ref_item: Any, *, provider: str,
+                      uploader: Callable[[ReferenceAsset], PublicUploadResult] | None = None,
+                      check_cancel: Callable[[], None] | None = None) -> str:
     public_url_hint = None
     if isinstance(ref_item, dict):
         public_url_hint = ref_item.get("public_url")
@@ -237,31 +276,69 @@ def ensure_public_url(ref_item: Any, *, provider: str) -> str:
     if not ref_id:
         raise ValueError("参考图缺少可公网化的 ref_id")
 
-    asset = get_reference(str(ref_id))
-    cached = asset.public_urls.get(provider) or asset.public_urls.get("default")
-    cached_url = _fresh_public_url(cached)
-    if cached_url:
-        return cached_url
+    # Only identical assets share a lock; unrelated images can upload concurrently.
+    with _LOCK:
+        lock = _UPLOAD_LOCKS.setdefault((str(ref_id), provider), threading.Lock())
+    while not lock.acquire(timeout=0.2):
+        if check_cancel:
+            check_cancel()
+    try:
+        if check_cancel:
+            check_cancel()
+        asset = get_reference(str(ref_id))
+        cached = asset.public_urls.get(provider)
+        if uploader is None:
+            cached = cached or asset.public_urls.get("default")
+        cached_url = _fresh_public_url(cached)
+        if cached_url:
+            return cached_url
+        result = uploader(asset) if uploader else upload_public_image(
+            asset.path.read_bytes(), file_name=asset.name or f"{asset.ref_id}{asset.suffix}",
+            content_type=asset.content_type,
+        )
+        now = time.time()
+        _update_public_urls(asset.ref_id, {provider: {
+            "url": result.url, "uploader": result.uploader or "telegraph",
+            "content_type": result.content_type, "size": result.size, "compressed": result.compressed,
+            "created_at": now, "last_verified_at": now, "expires_at": now + public_url_ttl_seconds(),
+        }})
+        return result.url
+    finally:
+        lock.release()
 
-    now = time.time()
-    result = upload_public_image(
-        asset.path.read_bytes(),
-        file_name=asset.name or f"{asset.ref_id}{asset.suffix}",
-        content_type=asset.content_type,
-    )
-    public_urls = dict(asset.public_urls)
-    public_urls[provider] = {
-        "url": result.url,
-        "uploader": result.uploader or "telegraph",
-        "content_type": result.content_type,
-        "size": result.size,
-        "compressed": result.compressed,
-        "created_at": now,
-        "last_verified_at": now,
-        "expires_at": now + public_url_ttl_seconds(),
-    }
-    _update_public_urls(asset.ref_id, public_urls)
-    return result.url
+
+def parallel_reference_uploads(items: list[Any], upload: Callable[[Any], str], *,
+                               provider: str, workers: int,
+                               check_cancel: Callable[[], None] | None = None) -> list[str]:
+    """Bound uploads across jobs while preserving the original reference order."""
+    if not items:
+        return []
+    workers = max(1, int(workers))
+    with _LOCK:
+        current = _UPLOAD_EXECUTORS.get(provider)
+        if current is None or current[0] != workers:
+            executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="reference-upload")
+            _UPLOAD_EXECUTORS[provider] = (workers, executor)
+            if current:
+                current[1].shutdown(wait=False)
+        else:
+            executor = current[1]
+    futures = {executor.submit(upload, item): index for index, item in enumerate(items)}
+    results = [""] * len(items)
+    first_error: Exception | None = None
+    for future in as_completed(futures):
+        try:
+            if check_cancel:
+                check_cancel()
+            results[futures[future]] = future.result()
+        except Exception as exc:
+            if first_error is None:
+                first_error = exc
+                for pending in futures:
+                    pending.cancel()
+    if first_error is not None:
+        raise first_error
+    return results
 
 
 def ensure_public_urls(items: Any, *, provider: str) -> list[str]:
@@ -297,7 +374,7 @@ def _float_or_none(value: Any) -> float | None:
 
 
 def thumbnail_path(ref_id: str, *, width: int = 512, quality: int = 82) -> Path:
-    asset = get_reference(ref_id)
+    asset = get_reference(ref_id, touch=False)
     width = max(128, min(1536, int(width or 512)))
     quality = max(45, min(92, int(quality or 82)))
     thumb = get_thumbnails_dir() / f"{asset.ref_id}_{width}_{quality}.webp"
@@ -357,6 +434,15 @@ def _ensure_schema() -> None:
             """
         )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_reference_assets_last_used ON reference_assets(last_used_at)")
+        if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reference_entries'").fetchone():
+            connection.execute("BEGIN IMMEDIATE")
+            if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reference_entries'").fetchone():
+                connection.execute("""CREATE TABLE reference_entries (
+                    entry_id INTEGER PRIMARY KEY AUTOINCREMENT, ref_id TEXT NOT NULL, name TEXT NOT NULL
+                )""")
+                connection.execute("CREATE INDEX idx_reference_entries_asset ON reference_entries(ref_id)")
+                connection.execute("""INSERT INTO reference_entries (ref_id, name)
+                                      SELECT ref_id, name FROM reference_assets ORDER BY created_at, rowid""")
         connection.commit()
 
 
@@ -402,9 +488,17 @@ def _update_public_urls(ref_id: str, public_urls: dict[str, Any]) -> None:
     with _LOCK:
         _ensure_schema()
         with _connect() as connection:
+            row = connection.execute("SELECT public_urls_json FROM reference_assets WHERE ref_id = ?", (ref_id,)).fetchone()
+            try:
+                merged = json.loads(row["public_urls_json"]) if row else {}
+            except (ValueError, TypeError):
+                merged = {}
+            if not isinstance(merged, dict):
+                merged = {}
+            merged.update(public_urls)
             connection.execute(
                 "UPDATE reference_assets SET public_urls_json = ?, last_used_at = ? WHERE ref_id = ?",
-                (json.dumps(public_urls, ensure_ascii=False), time.time(), ref_id),
+                (json.dumps(merged, ensure_ascii=False), time.time(), ref_id),
             )
             connection.commit()
 

@@ -7,6 +7,7 @@ import uuid
 from typing import Any
 
 from PIL import Image
+import config
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
@@ -140,5 +141,6 @@ def _resolution_label(width: int | None, height: int | None) -> str:
 
 
 def _normalize_api_type(value: str) -> str:
-    allowed = {"apimart", "openai", "nanobanana2", "cliproxy", "sousaku", "hotgen", "other"}
+    allowed = {"apimart", "openai", "nanobanana2", "cliproxy", "sousaku", "hotgen", "weavy", "kavilo", "oiioii", "other"}
+    allowed.update(getattr(config, "PROVIDERS_SETTINGS", {}).get("providers", {}))
     return value if value in allowed else "other"

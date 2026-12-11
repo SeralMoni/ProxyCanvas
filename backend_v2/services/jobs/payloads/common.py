@@ -44,13 +44,13 @@ def request_model_config(payload: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def lookup_model_config(provider: str, model: str) -> dict[str, Any]:
+def lookup_model_config(provider: str, model: str, *, provider_config: dict[str, Any] | None = None) -> dict[str, Any]:
     if not provider or not model:
         return {}
     try:
         import config
 
-        provider_data = config.normalized_providers_settings().get("providers", {}).get(provider, {})
+        provider_data = provider_config if provider_config is not None else config.normalized_providers_settings().get("providers", {}).get(provider, {})
         models = provider_data.get("models") if isinstance(provider_data, dict) else []
         if not isinstance(models, list):
             return {}
@@ -90,6 +90,18 @@ def constraints(model_config: dict[str, Any]) -> dict[str, Any]:
 def payload_config(model_config: dict[str, Any]) -> dict[str, Any]:
     value = model_config.get("payload")
     return value if isinstance(value, dict) else {}
+
+
+def apply_payload_mapping(translated: dict[str, Any], source: dict[str, Any], model_config: dict[str, Any]) -> None:
+    mapping = payload_config(model_config)
+    for target, source_key in mapping.items():
+        if target == "pixelSizeMap":
+            continue
+        source_name = str(source_key or "").strip()
+        if not source_name:
+            continue
+        if source_name in source and source[source_name] is not None:
+            translated[str(target)] = source[source_name]
 
 
 def has_control(model_config: dict[str, Any], key: str) -> bool:

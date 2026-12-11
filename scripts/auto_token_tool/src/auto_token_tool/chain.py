@@ -265,6 +265,11 @@ class ChainWorkflow:
             return False
 
     def _sync_token_via_file(self, token: str) -> None:
+        provider_id = self.config.service.provider_id.strip().lower()
+        if provider_id not in {"sousaku", "hotgen"}:
+            print(f"[ProxyCanvas 文件] provider={provider_id} 不支持直接写 tokens fallback，已跳过。")
+            return
+
         raw_path = self.config.chain.proxycanvas_config_path
         if not raw_path:
             print("[ProxyCanvas] 未配置 proxycanvas_config_path，跳过文件同步。")

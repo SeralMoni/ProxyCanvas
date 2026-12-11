@@ -1,0 +1,21 @@
+{
+  "app_url": "https://www.kavilocreativeai.app",
+  "clerk_url": "https://clerk.kavilocreativeai.app",
+  "convex_url": "https://knowing-pika-356.convex.cloud",
+  "clerk_api_version": "2026-05-12",
+  "clerk_js_version": "6.20.0",
+  "timeout": 60,
+  "generation_timeout": 1200,
+  "poll_interval": 3,
+  "accounts": [
+    {
+      "label": "default",
+      "enabled": true,
+      "email": "",
+      "user_id": "",
+      "session_id": "",
+      "client_token": "",
+      "project_id": ""
+    }
+  ]
+}

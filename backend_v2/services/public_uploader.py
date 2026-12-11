@@ -75,8 +75,9 @@ def _public_url(base_url: str, src: str) -> str:
     return f"{base_url.rstrip('/')}/{src.lstrip('/')}"
 
 
-def _prepare_public_image(data: bytes, file_name: str, content_type: str) -> tuple[bytes, str, str, bool]:
-    if len(data) <= MAX_PUBLIC_UPLOAD_BYTES:
+def _prepare_public_image(data: bytes, file_name: str, content_type: str, *,
+                          max_bytes: int = MAX_PUBLIC_UPLOAD_BYTES) -> tuple[bytes, str, str, bool]:
+    if len(data) <= max_bytes:
         return data, file_name or "image.png", content_type or "image/png", False
 
     try:
@@ -92,7 +93,7 @@ def _prepare_public_image(data: bytes, file_name: str, content_type: str) -> tup
                 buffer = io.BytesIO()
                 image.save(buffer, format="WEBP", quality=quality)
                 output = buffer.getvalue()
-                if len(output) <= MAX_PUBLIC_UPLOAD_BYTES:
+                if len(output) <= max_bytes:
                     break
                 quality -= 5
             stem = (file_name or "image").rsplit(".", 1)[0]

@@ -6,6 +6,7 @@
  */
 
 import type { GenerateParams, ImageItem, ReferenceImageInput, ThoughtImage } from '../types';
+import { sanitizeParamsForModel } from '../utils/modelParams';
 import {
     checkGenerationJob,
     createGenerationJob,
@@ -39,26 +40,6 @@ type ProviderPayload = Record<string, unknown> & {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function optionValue(option: string | number | boolean | { value: string | number | boolean; label?: string }) {
-    return typeof option === 'object' ? option.value : option;
-}
-
-function sanitizeParamsForModel(params: GenerateParams, modelConfig?: GenerationRequest['modelConfig']): GenerateParams {
-    if (!modelConfig?.controls?.length) return params;
-    let next = params;
-    for (const control of modelConfig.controls) {
-        const key = control.key as keyof GenerateParams;
-        if (!control.options?.length || next[key] === undefined) continue;
-        const allowed = new Set(control.options.map((option) => String(optionValue(option))));
-        const current = String(next[key]);
-        if (allowed.has(current)) continue;
-        const fallback = modelConfig.defaults?.[control.key];
-        if (fallback === undefined || !allowed.has(String(fallback))) continue;
-        next = { ...next, [key]: fallback };
-    }
-    return next;
-}
-
 function imageCountFor(request: GenerationRequest) {
     const fixedCount = Number(request.modelConfig?.constraints?.fixedImageCount || 0);
     return Math.max(1, fixedCount || request.placeholderIds.length || request.params.imageCount || Number(request.modelConfig?.defaults?.imageCount || 1) || 1);
@@ -78,7 +59,12 @@ function modelValueFor(provider: string, params: GenerateParams, modelConfig?: G
 
 function buildProviderRequest(request: GenerationRequest): { provider: string; payload: ProviderPayload } {
     const { prompt, apiType, modelConfig, imageUrls, maskDataUrl, maskFeather } = request;
-    const params = sanitizeParamsForModel(request.params, modelConfig);
+    const params = sanitizeParamsForModel({ ...modelConfig?.defaults, ...request.params }, modelConfig);
+    const maximum = Number(modelConfig?.constraints?.maxReferenceImages || 0);
+    const ordinaryReferenceCount = imageUrls?.filter((image) => image.role !== 'style').length || 0;
+    if (maximum && ordinaryReferenceCount > maximum) {
+        throw new Error(`此模型最多支持 ${maximum} 张参考图`);
+    }
     const provider = resolveProvider(apiType);
     const n = imageCountFor(request);
     const model = modelValueFor(provider, params, modelConfig);
@@ -166,12 +152,18 @@ function assignImageToPlaceholder(
 
 function applyJobImages(
     job: GenerationJob,
-    placeholderIds: string[],
+    request: GenerationRequest,
     assignedByPlaceholder: Map<string, string>,
     assignedPlaceholderByIdentity: Map<string, string>,
     deletedPlaceholderIds: Set<string>,
     callbacks: GenerationCallbacks,
 ) {
+    const { placeholderIds } = request;
+    const jobModel = job.params?.model;
+    const modelId = typeof jobModel === 'string' && jobModel
+        ? jobModel
+        : request.modelConfig?.value || request.params.model;
+    const lovartParams = job.provider === 'lovart' ? { ...request.params, model: modelId } : undefined;
     const nextAssignments = new Map<string, { key: string; identity: string; image: Record<string, unknown> }>();
     const usedIdentities = new Set<string>();
     const images = job.result || [];
@@ -205,6 +197,7 @@ function applyJobImages(
             const slotIndex = placeholderIds.indexOf(placeholderId) + 1;
             const applied = callbacks.onSuccess(placeholderId, {
                 ...toDisplayResult(assignment.image),
+                ...(lovartParams && { jobId: job.id, params: lovartParams }),
                 resultIndex: slotIndex > 0 ? slotIndex : undefined,
             });
             if (applied === false) {
@@ -245,7 +238,7 @@ async function runProviderJob(request: GenerationRequest, callbacks: GenerationC
             throw new Error(jobResponse.error?.message || `${provider} Job 查询失败`);
         }
 
-        applyJobImages(job, request.placeholderIds, assignedByPlaceholder, assignedPlaceholderByIdentity, deletedPlaceholderIds, callbacks);
+        applyJobImages(job, request, assignedByPlaceholder, assignedPlaceholderByIdentity, deletedPlaceholderIds, callbacks);
 
         const status = String(job.status || '').toLowerCase();
         if (status === 'succeeded') {

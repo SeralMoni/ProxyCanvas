@@ -3,6 +3,17 @@ APIMart Image Generation Backend
 Flask API server for Gemini-3-Pro-Image-Preview (NanoBananaPro)
 """
 
+import os
+# Fix httpx URL parsing bug when NO_PROXY contains IPv6 loopback (::1) without square brackets
+if "NO_PROXY" in os.environ:
+    no_proxy_parts = [part.strip() for part in os.environ["NO_PROXY"].split(",")]
+    cleaned_parts = []
+    for part in no_proxy_parts:
+        if ":" in part and not (part.startswith("[") and part.endswith("]")):
+            continue
+        cleaned_parts.append(part)
+    os.environ["NO_PROXY"] = ",".join(cleaned_parts)
+
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import requests
@@ -51,6 +62,11 @@ QUIET_ACCESS_STATUS = {200, 204, 304}
 QUIET_ACCESS_METHOD_STATUS = {
     ("POST", "/api/jobs", 202),
 }
+QUIET_ACCESS_METHOD_PATHS = {
+    "POST": (
+        "/api/provider-accounts",
+    ),
+}
 
 
 def _is_quiet_access_path(path: str) -> bool:
@@ -67,9 +83,14 @@ class QuietAccessLogs(logging.Filter):
         path = urlsplit(match.group(2)).path
         status_match = re.search(r'"\s+(\d{3})\s+', message)
         status = int(status_match.group(1)) if status_match else None
-        if path.startswith("/api/serve-image"):
+        if path.startswith("/api/serve-image") or path.endswith("/oauth/callback"):
             return False
         if (method, path, status) in QUIET_ACCESS_METHOD_STATUS:
+            return False
+        if status in QUIET_ACCESS_STATUS and any(
+            path == quiet or path.startswith(f"{quiet}/")
+            for quiet in QUIET_ACCESS_METHOD_PATHS.get(method, ())
+        ):
             return False
         if method in QUIET_ACCESS_METHODS and status in QUIET_ACCESS_STATUS and _is_quiet_access_path(path):
             return False
@@ -84,9 +105,14 @@ def _quiet_log_request(self, code="-", size="-"):
         method, target, *_ = self.requestline.split()
         status = int(code)
         path = urlsplit(target).path
-        if path.startswith("/api/serve-image"):
+        if path.startswith("/api/serve-image") or path.endswith("/oauth/callback"):
             return
         if (method, path, status) in QUIET_ACCESS_METHOD_STATUS:
+            return
+        if status in QUIET_ACCESS_STATUS and any(
+            path == quiet or path.startswith(f"{quiet}/")
+            for quiet in QUIET_ACCESS_METHOD_PATHS.get(method, ())
+        ):
             return
         if method in QUIET_ACCESS_METHODS and status in QUIET_ACCESS_STATUS and _is_quiet_access_path(path):
             return
@@ -129,6 +155,11 @@ SCOPE_COLORS = {
     "OPENAI": "\033[95m",
     "SOUSAKU": "\033[93m",
     "HOTGEN": "\033[38;5;208m",
+    "WEAVY": "\033[38;5;213m",
+    "KAVILO": "\033[38;5;141m",
+    "OIIOII": "\033[38;5;37m",
+    "WAVESPEED": "\033[38;5;99m",
+    "LOVART": "\033[38;5;204m",
     "COMFYUI": "\033[92m",
     "GALLERY": "\033[95m",
     "URL": "\033[33m",
@@ -503,6 +534,7 @@ from routes.capabilities import capabilities_bp
 from routes.files import files_bp
 from routes.gallery import gallery_bp
 from routes.imports import imports_bp
+from routes.provider_accounts import provider_accounts_bp
 from routes.references import references_bp
 from routes.settings import settings_bp
 from services.sousaku_provider import create_task as create_sousaku_task, get_task as get_sousaku_task, refresh_account_records as refresh_sousaku_account_records
@@ -511,11 +543,21 @@ from services.sousaku.account_pool import ACCOUNT_POOL
 from services.hotgen_provider import refresh_account_records as refresh_hotgen_account_records
 from services.hotgen_provider import refresh_account_records_for_tokens as refresh_hotgen_account_records_for_tokens
 from services.hotgen.account_pool import ACCOUNT_POOL as HOTGEN_ACCOUNT_POOL
+from services.weavy_account_pool import WEAVY_ACCOUNT_POOL
+from services.kavilo_accounts import KAVILO_ACCOUNT_SERVICE
+from services.wavespeed_accounts import WAVESPEED_ACCOUNT_SERVICE
+from services.lovart_accounts import LOVART_ACCOUNTS
+from services.jobs.providers.lovart import display_lovart_error
+from routes.provider_accounts import ACCOUNT_SERVICES
+from services.account_store import AccountStore
+from services.account_activity import refresh_accounts_async
+from services.oiioii_accounts import OIIOII_ACCOUNT_SERVICE
 
 app.register_blueprint(capabilities_bp)
 app.register_blueprint(files_bp)
 app.register_blueprint(gallery_bp)
 app.register_blueprint(imports_bp)
+app.register_blueprint(provider_accounts_bp)
 app.register_blueprint(references_bp)
 app.register_blueprint(settings_bp)
 
@@ -727,11 +769,28 @@ def generate_image():
                 payload["quality"] = quality
             if moderation in {"auto", "low"}:
                 payload["moderation"] = moderation
+
+        fixed_price = payload["model"] == "gpt-image-2.6-ext"
+        image_26 = fixed_price or payload["model"] in {"gpt-image-2.6-flare", "gpt-image-2.6-sunburst"}
+        if image_26:
+            payload["resolution"] = str(data.get("resolution") or "1k").strip().lower()
+            payload["n"] = data.get("n", 1)
+            for field in ("quality", "complexity"):
+                if data.get(field):
+                    payload[field] = data[field]
+            if fixed_price:
+                if payload["n"] != 1:
+                    return jsonify({"error": {"message": "APIMart GPT-Image-2.6 Ext 每次只能生成 1 张"}}), 400
+                payload["version"] = data.get("version") or "flare"
+            else:
+                payload["moderation"] = data.get("moderation") or "low"
         
         # Handle reference images if provided
         # Frontend sends [{url: "..."}, ...], APIMart API expects ["url1", "url2"] or "url"
         image_urls = data.get("image_urls", [])
-        if image_urls:
+        if image_urls and image_26:
+            payload["image_urls"] = [_apimart_image_26_reference(item) for item in image_urls]
+        elif image_urls:
             # Extract plain URL strings from objects
             urls = []
             for item in image_urls:
@@ -751,10 +810,19 @@ def generate_image():
             if urls:
                 payload["image_urls"] = urls
         
-        # Handle mask data if provided (for gpt-image-2 models on APIMart)
         mask_data_raw = data.get("mask_data")
         feather = data.get("feather", 0)
-        if mask_data_raw:
+        if image_26 and (mask_data_raw or data.get("mask_url")):
+            if fixed_price or not payload.get("image_urls"):
+                return jsonify({"error": {"message": "APIMart 2.6 蒙版仅用于按 token 计费的模型，且需要参考图"}}), 400
+            if mask_data_raw:
+                first_image = load_reference_image(payload["image_urls"][0], timeout=30, proxies=config.HTTP_PROXIES)
+                with Image.open(io.BytesIO(first_image.data)) as reference:
+                    mask = _decode_mask_data(mask_data_raw, feather=feather, target_size=reference.size)
+                payload["mask_url"] = "data:image/png;base64," + base64.b64encode(mask).decode("ascii")
+            else:
+                payload["mask_url"] = data["mask_url"]
+        elif mask_data_raw:
             payload["mask_data"] = mask_data_raw
             if feather > 0:
                 payload["feather"] = feather
@@ -775,7 +843,8 @@ def generate_image():
         response = requests.post(
             f"{config.API_BASE_URL}/v1/images/generations",
             headers=get_headers(),
-            json=payload
+            json=payload,
+            timeout=(10, 60),
         )
         
         if response.status_code >= 400:
@@ -783,10 +852,26 @@ def generate_image():
         else:
             log_event("APIMART", "任务已提交", "OK", status=response.status_code)
         
-        return jsonify(response.json())
+        try:
+            result = response.json()
+        except ValueError:
+            return jsonify({"error": {"message": f"APIMart HTTP {response.status_code}：返回内容不是 JSON"}}), 502
+        return jsonify(result), response.status_code
     except Exception as e:
         log_event("APIMART", "生成异常", "ERROR", error=e)
         return jsonify({"error": {"message": str(e)}}), 500
+
+
+def _apimart_image_26_reference(item):
+    """Pass a public URL or encode a reference from the local library."""
+    url = (item.get("url") or item.get("public_url") or "") if isinstance(item, dict) else item
+    url = str(url or "").strip()
+    if url.startswith(("data:image/", "https://", "http://")):
+        return url
+    if (isinstance(item, dict) and item.get("ref_id")) or url.startswith("/api/reference-images/"):
+        image = load_reference_image(item)
+        return f"data:{image.content_type};base64," + base64.b64encode(image.data).decode("ascii")
+    raise ValueError("APIMart 参考图需要公网图片链接或参考图库中的图片")
 
 
 @app.route('/api/generate-openai', methods=['POST'])
@@ -886,6 +971,7 @@ def generate_image_openai():
                 continue
 
             result = response.json()
+
             images.extend(result.get("data", []))
         
         log_event("CHATGPT2API", "生成完成", "OK", images=len(images), requested=n)
@@ -1324,32 +1410,9 @@ def _decode_mask_data(mask_data: str, feather: int = 0, target_size: tuple = Non
     Returns:
         PNG bytes ready for multipart upload
     """
-    # Parse data URI
-    if mask_data.startswith("data:"):
-        _, b64 = mask_data.split(",", 1)
-    else:
-        b64 = mask_data
-    
-    mask_bytes = base64.b64decode(b64)
-    mask_img = Image.open(io.BytesIO(mask_bytes)).convert("RGBA")
-    
-    # Resize to match image if needed
-    if target_size and mask_img.size != target_size:
-        mask_img = mask_img.resize(target_size, Image.Resampling.LANCZOS)
-        log_event("MASK", "遮罩缩放", target=f"{target_size[0]}x{target_size[1]}")
-    
-    # Apply feathering (blur the alpha channel)
-    if feather > 0:
-        # Extract alpha, blur it, put back
-        r, g, b, a = mask_img.split()
-        a = a.filter(ImageFilter.GaussianBlur(radius=feather))
-        mask_img = Image.merge("RGBA", (r, g, b, a))
-        log_event("MASK", "遮罩羽化", radius=feather)
-    
-    buf = io.BytesIO()
-    mask_img.save(buf, format="PNG")
-    log_event("MASK", "遮罩已解析", size=f"{mask_img.size[0]}x{mask_img.size[1]}", bytes=len(buf.getvalue()))
-    return buf.getvalue()
+    from services.image_files import prepare_mask_png
+
+    return prepare_mask_png(mask_data, feather=feather, target_size=target_size, logger=log_event)
 
 
 # ============ CLIProxyAPI (Codex/Claude/Gemini OAuth Local Proxy) ============
@@ -1357,6 +1420,17 @@ def _decode_mask_data(mask_data: str, feather: int = 0, target_size: tuple = Non
 def _cliproxy_root_url():
     base = config.CLIPROXY_BASE_URL.rstrip("/")
     return base[:-3] if base.endswith("/v1") else base
+
+
+def _cliproxy_request_error_message(error):
+    if isinstance(error, requests.exceptions.Timeout):
+        return "CLIProxy 请求超时，请重试"
+    if isinstance(error, requests.exceptions.ConnectionError):
+        return (
+            f"无法连接 CLIProxyAPI（{config.CLIPROXY_BASE_URL}），"
+            "请先启动 CLIProxyAPI，或检查渠道设置中的 Base URL 和端口"
+        )
+    return f"CLIProxy 请求异常：{error}"
 
 
 def _build_gemini_image_parts(prompt, image_urls, mask_data_raw=None, feather=0, scope="CLIPROXY"):
@@ -1474,16 +1548,19 @@ def _generate_cliproxy_gemini_flash_image(prompt, ratio, resolution, quality, n,
 
         api_url = f"{_cliproxy_root_url()}/api/provider/antigravity/v1beta/models/gemini-3.1-flash-image:generateContent"
         headers = {"Authorization": f"Bearer {config.CLIPROXY_API_KEY}"}
+        request_errors = []
 
         def _send_one(idx):
             try:
                 resp = requests.post(api_url, json=payload, headers=headers, timeout=1200)
                 if resp.status_code != 200:
                     log_event("CLIPROXY", "请求失败", "ERROR", item=f"{idx+1}/{n}", status=resp.status_code, body=resp.text[:300])
+                    request_errors.append(f"CLIProxyAPI HTTP {resp.status_code}: {resp.text[:500]}")
                     return None
                 return resp.json()
             except Exception as e:
                 log_event("CLIPROXY", "请求异常", "ERROR", item=f"{idx+1}/{n}", error=e)
+                request_errors.append(_cliproxy_request_error_message(e))
                 return None
 
         raw_results = []
@@ -1527,7 +1604,8 @@ def _generate_cliproxy_gemini_flash_image(prompt, ratio, resolution, quality, n,
         log_event("CLIPROXY", "生成完成", "OK", success=len(results), requested=n, model="gemini-3.1-flash-image")
 
         if not results and not thought_images:
-            return jsonify({"success": False, "error": {"message": "未获取到图片数据"}}), 500
+            error_message = request_errors[-1] if request_errors else "未获取到图片数据"
+            return jsonify({"success": False, "error": {"message": error_message}}), 500
 
         return jsonify({
             "success": True,
@@ -1607,6 +1685,7 @@ def generate_image_cliproxy():
         os.makedirs(config.CLIPROXY_SAVE_DIR, exist_ok=True)
         timestamp = time.strftime("%Y%m%d_%H%M%S")
         results = []
+        request_errors = []
 
         # ── Build a function that sends ONE request and returns raw JSON ──
         def _send_one_cliproxy(idx):
@@ -1642,10 +1721,12 @@ def generate_image_cliproxy():
                     )
                 if resp.status_code != 200:
                     log_event("CLIPROXY", "请求失败", "ERROR", item=f"{idx+1}/{n}", status=resp.status_code, body=resp.text[:200])
+                    request_errors.append(f"CLIProxyAPI HTTP {resp.status_code}: {resp.text[:500]}")
                     return None
                 return resp.json()
             except Exception as e:
                 log_event("CLIPROXY", "请求异常", "ERROR", item=f"{idx+1}/{n}", error=e)
+                request_errors.append(_cliproxy_request_error_message(e))
                 return None
 
         # Handle reference images (build once, reuse for all concurrent requests)
@@ -1763,7 +1844,8 @@ def generate_image_cliproxy():
                         _update_legacy_provider_job_progress(data, "cliproxy", results)
 
         if not results:
-            return jsonify({"success": False, "error": {"message": "未获取到图片数据"}}), 500
+            error_message = request_errors[-1] if request_errors else "未获取到图片数据"
+            return jsonify({"success": False, "error": {"message": error_message}}), 500
 
         return jsonify({
             "success": True,
@@ -1910,9 +1992,10 @@ def list_jobs():
     try:
         status = request.args.get("status") or None
         active = request.args.get("active") in {"1", "true", "yes"}
-        limit = int(request.args.get("limit") or 100)
+        limit_raw = str(request.args.get("limit") or "").strip().lower()
+        limit = None if limit_raw in {"0", "all", "none", "unlimited"} else int(limit_raw or 100)
         jobs = _JOB_STORE.list_jobs(status=status, active=active, limit=limit)
-        return jsonify({"success": True, "data": jobs})
+        return jsonify({"success": True, "data": [_public_job(job) for job in jobs]})
     except Exception as e:
         return jsonify({"success": False, "error": {"message": str(e)}}), 500
 
@@ -1946,7 +2029,7 @@ def get_job(job_id):
             else:
                 img["file_exists"] = False
                 
-    return jsonify({"success": True, "data": job})
+    return jsonify({"success": True, "data": _public_job(job)})
 
 
 @app.route('/api/jobs/<job_id>', methods=['DELETE'])
@@ -1955,7 +2038,7 @@ def delete_job(job_id):
     if not job:
         return jsonify({"success": False, "error": {"message": "job not found"}}), 404
     log_event("JOB", "任务记录已删除", "WARN", job=job_id[:12], provider=job.get("provider"))
-    return jsonify({"success": True, "data": job})
+    return jsonify({"success": True, "data": _public_job(job)})
 
 
 @app.route('/api/jobs/<job_id>/cancel', methods=['POST'])
@@ -1963,15 +2046,18 @@ def cancel_job(job_id):
     job = _JOB_STORE.cancel_job(job_id)
     if not job:
         return jsonify({"success": False, "error": {"message": "job not found"}}), 404
-    return jsonify({"success": True, "data": job})
+    return jsonify({"success": True, "data": _public_job(job)})
 
 
-@app.route('/api/jobs/<job_id>/retry', methods=['POST'])
-def retry_job(job_id):
-    job = _JOB_STORE.retry_job(job_id)
-    if not job:
-        return jsonify({"success": False, "error": {"message": "job not found"}}), 404
-    return jsonify({"success": True, "data": job})
+def _public_job(job):
+    job = dict(job)
+    if job.get("provider") == "lovart":
+        if job.get("error"):
+            job["error"] = display_lovart_error(job["error"])
+        job["params"] = {key: value for key, value in (job.get("params") or {}).items() if key != "_provider_context"}
+        if str(job.get("external_task_id") or "").startswith("lovart-result:"):
+            job["external_task_id"] = None
+    return job
 
 
 @app.route('/api/provider-accounts', methods=['GET'])
@@ -1979,8 +2065,27 @@ def list_provider_accounts():
     """Return provider accounts in a common shape. First provider: Sousaku."""
     try:
         provider = (request.args.get("provider") or "sousaku").strip().lower()
-        if provider not in {"sousaku", "hotgen"}:
+        if provider not in {"sousaku", "hotgen", "weavy"} and provider not in ACCOUNT_SERVICES:
             return jsonify({"success": True, "provider": provider, "data": []})
+
+        if provider in ACCOUNT_SERVICES:
+            refresh = request.args.get("refresh") in {"1", "true", "yes"}
+            return jsonify(ACCOUNT_SERVICES[provider].list_accounts(refresh=refresh, logger=log_event))
+
+        if provider == "weavy":
+            payload = _read_weavy_config_payload()
+            if request.args.get("refresh") in {"1", "true", "yes"}:
+                refreshed = _refresh_weavy_account_credits(payload)
+                _write_weavy_config_payload(payload)
+                log_event("WEAVY", "账号池已刷新", "OK", count=len(refreshed))
+            accounts = _weavy_provider_accounts(payload)
+            return jsonify({
+                "success": True,
+                "provider": provider,
+                "count": len(accounts),
+                "low_credit_threshold": 5,
+                "data": accounts,
+            })
 
         if request.args.get("refresh") in {"1", "true", "yes"}:
             if provider == "hotgen":
@@ -2039,7 +2144,7 @@ def list_provider_accounts():
                 "label": label,
                 "status": status,
                 "quota": {
-                    "total": total_credit,
+                    "total": 224,
                     "remaining": total_credit,
                     "unit": "credits",
                 },
@@ -2381,6 +2486,378 @@ def delete_hotgen_account(account_id):
         return jsonify({"success": False, "error": {"message": str(e)}}), 500
 
 
+@app.route('/api/provider-accounts/weavy/tokens', methods=['POST'])
+def add_weavy_tokens():
+    """Append Weavy Firebase credentials to weavy_config.json."""
+    try:
+        data = request.json or {}
+        raw_tokens = data.get("tokens") or data.get("token") or data.get("accounts") or ""
+        incoming = _normalize_weavy_accounts(raw_tokens)
+        if not incoming:
+            return jsonify({"success": False, "error": {"message": "Weavy Firebase auth JSON is required"}}), 400
+
+        config_payload = _read_weavy_config_payload()
+        accounts = config_payload.get("accounts")
+        if not isinstance(accounts, list):
+            accounts = []
+        added = []
+        updated = []
+        skipped = []
+        for account in incoming:
+            match_index = _find_weavy_account_index(accounts, account)
+            if match_index >= 0:
+                existing = accounts[match_index]
+                accounts[match_index] = {**existing, **account}
+                updated.append(account.get("label") or account.get("email") or _weavy_account_key(account))
+                continue
+            account.setdefault("enabled", True)
+            account.setdefault("credits", 150)
+            account.setdefault("remaining_credits", account.get("credits", 150))
+            accounts.append(account)
+            added.append(account)
+
+        config_payload["accounts"] = accounts
+        _write_weavy_config_payload(config_payload)
+        log_event("WEAVY", "账号已导入", "OK", added=len(added), updated=len(updated), skipped=len(skipped), total=len(accounts))
+        return jsonify({
+            "success": True,
+            "added": len(added),
+            "updated": len(updated),
+            "skipped": len(skipped),
+            "total": len(accounts),
+            "provider": "weavy",
+            "count": len(added) + len(updated),
+            "refreshed": 0,
+        })
+    except Exception as e:
+        log_event("WEAVY", "账号导入失败", "ERROR", error=e)
+        return jsonify({"success": False, "error": {"message": str(e)}}), 500
+
+
+@app.route('/api/provider-accounts/weavy/<path:account_id>/refresh', methods=['POST'])
+def refresh_weavy_account(account_id):
+    """Refresh one cached Weavy account record. Weavy has no registration task refresh."""
+    try:
+        payload = _read_weavy_config_payload()
+        account = _find_weavy_account(account_id, payload=payload)
+        if not account:
+            return jsonify({"success": False, "error": {"message": "account not found"}}), 404
+        _refresh_weavy_account_credits(payload, account_ids={account_id})
+        _write_weavy_config_payload(payload)
+        return jsonify({
+            "success": True,
+            "provider": "weavy",
+            "account_id": account_id,
+            "data": _weavy_provider_account(account, 0),
+        })
+    except Exception as e:
+        log_event("WEAVY", "账号单独刷新失败", "ERROR", account=account_id[:20], error=e)
+        return jsonify({"success": False, "error": {"message": str(e)}}), 500
+
+
+@app.route('/api/provider-accounts/weavy/<path:account_id>', methods=['PATCH'])
+def update_weavy_account(account_id):
+    """Enable or disable a Weavy account without deleting it from config."""
+    try:
+        data = request.json or {}
+        disabled = bool(data.get("disabled"))
+        payload = _read_weavy_config_payload()
+        account = _find_weavy_account(account_id, payload=payload)
+        if not account:
+            return jsonify({"success": False, "error": {"message": "account not found"}}), 404
+        account["enabled"] = not disabled
+        _write_weavy_config_payload(payload)
+        log_event("WEAVY", "账号状态已更新", "OK", account=account_id[:20], disabled=disabled)
+        return jsonify({
+            "success": True,
+            "provider": "weavy",
+            "account_id": account_id,
+            "disabled": disabled,
+        })
+    except Exception as e:
+        log_event("WEAVY", "账号状态更新失败", "ERROR", account=account_id[:20], error=e)
+        return jsonify({"success": False, "error": {"message": str(e)}}), 500
+
+
+@app.route('/api/provider-accounts/weavy/<path:account_id>', methods=['DELETE'])
+def delete_weavy_account(account_id):
+    """Remove a Weavy account from config."""
+    try:
+        payload = _read_weavy_config_payload()
+        accounts = payload.get("accounts") if isinstance(payload.get("accounts"), list) else []
+        before = len(accounts)
+        payload["accounts"] = [
+            account for account in accounts
+            if not (isinstance(account, dict) and _weavy_account_matches(account, account_id))
+        ]
+        if len(payload["accounts"]) == before:
+            return jsonify({"success": False, "error": {"message": "account not found"}}), 404
+        _write_weavy_config_payload(payload)
+        log_event("WEAVY", "账号已删除", "OK", account=account_id[:20])
+        return jsonify({
+            "success": True,
+            "provider": "weavy",
+            "account_id": account_id,
+        })
+    except Exception as e:
+        log_event("WEAVY", "账号删除失败", "ERROR", account=account_id[:20], error=e)
+        return jsonify({"success": False, "error": {"message": str(e)}}), 500
+
+
+def _read_weavy_config_payload() -> dict:
+    return AccountStore(config.WEAVY_CONFIG_PATH).read()
+
+
+def _write_weavy_config_payload(payload: dict) -> None:
+    AccountStore(config.WEAVY_CONFIG_PATH).write(payload)
+
+
+def _weavy_provider_accounts(payload: dict) -> list[dict]:
+    accounts = payload.get("accounts") if isinstance(payload.get("accounts"), list) else []
+    return [_weavy_provider_account(account, index) for index, account in enumerate(accounts) if isinstance(account, dict)]
+
+
+def _weavy_provider_account(account: dict, index: int) -> dict:
+    raw_label = str(account.get("label") or "").strip()
+    email = str(account.get("email") or "").strip()
+    display_name = str(account.get("display_name") or account.get("name") or "").strip()
+    label = email or display_name or raw_label or account.get("uid") or f"Weavy #{index + 1}"
+    has_credentials = bool(account.get("refresh_token") or account.get("id_token") or account.get("access_token"))
+    enabled = bool(account.get("enabled", True))
+    runtime_overlay = WEAVY_ACCOUNT_POOL.overlay_for_account(account)
+    local_running_count = int(runtime_overlay.get("local_running_jobs") or 0)
+    package_level = str(account.get("package_level") or account.get("plan") or "Free").strip() or "Free"
+    remaining = account.get("remaining_credits", account.get("credits", account.get("total_credit", 200)))
+    try:
+        remaining_value = float(remaining)
+    except (TypeError, ValueError):
+        remaining_value = 200
+    total_value = max(200.0, remaining_value)
+    status = "disabled" if not enabled else ("busy" if local_running_count > 0 else ("available" if has_credentials else "invalid"))
+    token_masked = _mask_token(str(account.get("refresh_token") or account.get("id_token") or account.get("access_token") or ""))
+    return {
+        "id": account.get("uid") or account.get("email") or account.get("label") or token_masked or str(index),
+        "provider": "weavy",
+        "label": label,
+        "status": status,
+        "quota": {
+            "total": total_value,
+            "remaining": remaining_value,
+            "unit": "credits",
+        },
+        "running_jobs": local_running_count,
+        "last_used_at": account.get("updated_at"),
+        "tags": [package_level],
+        "metadata": {
+            "uid": account.get("uid"),
+            "email": account.get("email"),
+            "label": account.get("label"),
+            "package_level": package_level,
+            "enabled": enabled,
+            "token_masked": token_masked,
+            "expires_at": account.get("expires_at") or account.get("expiration_time"),
+            "last_credit_refresh_error": account.get("last_credit_refresh_error"),
+            "local_running_jobs": local_running_count,
+            "local_job_ids": runtime_overlay.get("local_job_ids") or [],
+        },
+    }
+
+
+def _refresh_weavy_account_credits(payload: dict, account_ids: set[str] | None = None) -> list[dict]:
+    try:
+        from sdk.weavy import WeavyClient
+        from sdk.weavy.client import DEFAULT_FIREBASE_API_KEY
+    except Exception as exc:
+        log_event("WEAVY", "SDK 不可用，无法刷新余额", "ERROR", error=exc)
+        return []
+
+    accounts = payload.get("accounts") if isinstance(payload.get("accounts"), list) else []
+    refreshed = []
+    for index, account in enumerate(accounts):
+        if not isinstance(account, dict):
+            continue
+        if account_ids and not any(_weavy_account_matches(account, account_id) for account_id in account_ids):
+            continue
+        try:
+            client = WeavyClient(
+                refresh_token=account.get("refresh_token"),
+                id_token=account.get("id_token") or account.get("access_token"),
+                expires_at=account.get("expires_at") or account.get("expiration_time"),
+                api_key=account.get("api_key") or payload.get("api_key") or DEFAULT_FIREBASE_API_KEY,
+                uid=account.get("uid"),
+                email=account.get("email"),
+                api_url=payload.get("api_url", "https://api.weavy.ai"),
+                app_url=payload.get("app_url", "https://app.weavy.ai"),
+                app_version=payload.get("app_version", "4.1.557"),
+                timeout=int(payload.get("timeout", 60)),
+                config_path=config.WEAVY_CONFIG_PATH,
+                account_label=account.get("label"),
+            )
+            workspace_data = client.get_workspaces()
+            credits = client._extract_credit_balance(workspace_data)
+            if credits is not None:
+                account["credits"] = credits
+                account["remaining_credits"] = credits
+                account["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                account.pop("last_credit_refresh_error", None)
+                refreshed.append(account)
+            package_level = _extract_weavy_package_level(workspace_data)
+            if package_level:
+                account["package_level"] = package_level
+        except Exception as exc:
+            account["last_credit_refresh_error"] = str(exc)
+            log_event("WEAVY", "账号余额刷新失败", "WARN", account=str(account.get("label") or index)[:20], error=exc)
+    return refreshed
+
+
+def _find_weavy_account(account_id: str, *, payload: dict | None = None) -> dict | None:
+    payload = payload if payload is not None else _read_weavy_config_payload()
+    accounts = payload.get("accounts") if isinstance(payload.get("accounts"), list) else []
+    for account in accounts:
+        if isinstance(account, dict) and _weavy_account_matches(account, account_id):
+            return account
+    return None
+
+
+def _weavy_account_matches(account: dict, account_id: str) -> bool:
+    account_id = str(account_id or "")
+    token = str(account.get("refresh_token") or account.get("id_token") or account.get("access_token") or "")
+    matches = {
+        str(account.get("uid") or ""),
+        str(account.get("email") or ""),
+        str(account.get("label") or ""),
+        token,
+        _mask_token(token) if token else "",
+    }
+    return account_id in matches
+
+
+def _weavy_account_key(account: dict) -> str:
+    return str(account.get("refresh_token") or account.get("uid") or account.get("email") or account.get("label") or "")
+
+
+def _extract_weavy_package_level(raw) -> str | None:
+    if isinstance(raw, list):
+        for item in raw:
+            value = _extract_weavy_package_level(item)
+            if value:
+                return value
+        return None
+    if not isinstance(raw, dict):
+        return None
+    for key in ("package_level", "packageLevel", "plan", "planName", "tier"):
+        value = raw.get(key)
+        if isinstance(value, str) and value.strip():
+            text = value.strip()
+            if text.lower() not in {"workspace", "default"}:
+                return text
+    for key in ("subscription", "activeSubscription", "billing"):
+        nested = raw.get(key)
+        if isinstance(nested, dict):
+            for name_key in ("name", "planName", "plan", "tier"):
+                value = nested.get(name_key)
+                if isinstance(value, str) and value.strip():
+                    return value.strip()
+            value = _extract_weavy_package_level(nested)
+            if value:
+                return value
+    for key in ("workspace", "activeWorkspace", "user", "metadata"):
+        nested = raw.get(key)
+        if isinstance(nested, (dict, list)):
+            value = _extract_weavy_package_level(nested)
+            if value:
+                return value
+    return None
+
+
+def _find_weavy_account_index(accounts: list, incoming: dict) -> int:
+    incoming_keys = {
+        str(incoming.get("refresh_token") or ""),
+        str(incoming.get("id_token") or ""),
+        str(incoming.get("access_token") or ""),
+        str(incoming.get("uid") or ""),
+        str(incoming.get("email") or ""),
+    }
+    incoming_keys.discard("")
+    if not incoming_keys:
+        return -1
+    for index, account in enumerate(accounts):
+        if not isinstance(account, dict):
+            continue
+        existing_keys = {
+            str(account.get("refresh_token") or ""),
+            str(account.get("id_token") or ""),
+            str(account.get("access_token") or ""),
+            str(account.get("uid") or ""),
+            str(account.get("email") or ""),
+        }
+        existing_keys.discard("")
+        if incoming_keys & existing_keys:
+            return index
+    return -1
+
+
+def _normalize_weavy_accounts(value) -> list[dict]:
+    raw_items = _parse_weavy_account_input(value)
+    accounts = []
+    for item in raw_items:
+        account = _weavy_account_from_raw(item)
+        if account:
+            accounts.append(account)
+    return accounts
+
+
+def _parse_weavy_account_input(value) -> list:
+    if isinstance(value, list):
+        return value
+    if isinstance(value, dict):
+        if isinstance(value.get("accounts"), list):
+            return value.get("accounts") or []
+        return [value]
+    text = str(value or "").strip()
+    if not text:
+        return []
+    try:
+        parsed = json.loads(text)
+        return _parse_weavy_account_input(parsed)
+    except Exception:
+        pass
+    items = []
+    for line in re.split(r"[\r\n]+", text):
+        token = line.strip()
+        if not token:
+            continue
+        items.append({"label": _mask_token(token), "enabled": True, "id_token": token})
+    return items
+
+
+def _weavy_account_from_raw(raw) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    value = raw.get("value") if isinstance(raw.get("value"), dict) else raw
+    manager = value.get("stsTokenManager") if isinstance(value.get("stsTokenManager"), dict) else {}
+    account = {
+        "label": value.get("label") or value.get("email") or value.get("displayName") or value.get("uid"),
+        "email": value.get("email"),
+        "uid": value.get("uid"),
+        "api_key": value.get("api_key") or value.get("apiKey"),
+        "refresh_token": value.get("refresh_token") or manager.get("refreshToken"),
+        "id_token": value.get("id_token") or value.get("access_token") or manager.get("accessToken"),
+        "expires_at": value.get("expires_at") or value.get("expiration_time") or manager.get("expirationTime"),
+    }
+    if "enabled" in value:
+        account["enabled"] = bool(value.get("enabled"))
+    credits = value.get("credits", value.get("remaining_credits"))
+    if credits is not None:
+        account["credits"] = credits
+        account["remaining_credits"] = credits
+    if not account.get("refresh_token") and not account.get("id_token"):
+        return None
+    if not account.get("label"):
+        account["label"] = account.get("email") or account.get("uid") or _mask_token(str(account.get("refresh_token") or account.get("id_token") or ""))
+    return {key: val for key, val in account.items() if val not in (None, "")}
+
+
 def _read_sousaku_config_payload() -> dict:
     try:
         with open(config.SOUSAKU_CONFIG_PATH, "r", encoding="utf-8-sig") as f:
@@ -2631,7 +3108,13 @@ def get_task_status(task_id):
                 timeout=30
             )
             result = response.json()
-            
+
+            if response.status_code >= 400:
+                return jsonify(result), response.status_code
+            # APIMart documents both a wrapped response and a bare task object.
+            if not isinstance(result.get("data"), dict) and "status" in result:
+                result = {"data": result}
+
             # Get task status
             data = result.get('data', {})
             status = data.get('status', 'unknown')
@@ -2672,6 +3155,9 @@ def get_task_status(task_id):
                 # Download images to local storage
                 for img in normalized_images:
                     url = img.get('url')
+                    if isinstance(url, list):
+                        url = next((item for item in url if isinstance(item, str) and item), None)
+                        img['url'] = url
                     if url and not img.get('saved_path'):
                         saved_path = download_apimart_image(url)
                         if saved_path:
@@ -3015,27 +3501,11 @@ def configure_job_provider_adapters():
 
 
 def refresh_sousaku_accounts_async(reason: str) -> None:
-    def _run() -> None:
-        try:
-            log_event("SOUSAKU", "账号池开始刷新", reason=reason)
-            records = refresh_sousaku_account_records()
-            log_event("SOUSAKU", "账号池已刷新", "OK", reason=reason, count=len(records))
-        except Exception as exc:
-            log_event("SOUSAKU", "账号池刷新失败", "WARN", reason=reason, error=exc)
-
-    threading.Thread(target=_run, name=f"sousaku-account-refresh-{reason}", daemon=True).start()
+    refresh_accounts_async("sousaku", refresh_sousaku_account_records, reason=reason, logger=log_event)
 
 
 def refresh_hotgen_accounts_async(reason: str) -> None:
-    def _run() -> None:
-        try:
-            log_event("HOTGEN", "账号池开始刷新", reason=reason)
-            records = refresh_hotgen_account_records()
-            log_event("HOTGEN", "账号池已刷新", "OK", reason=reason, count=len(records))
-        except Exception as exc:
-            log_event("HOTGEN", "账号池刷新失败", "WARN", reason=reason, error=exc)
-
-    threading.Thread(target=_run, name=f"hotgen-account-refresh-{reason}", daemon=True).start()
+    refresh_accounts_async("hotgen", refresh_hotgen_account_records, reason=reason, logger=log_event)
 
 
 configure_job_provider_adapters()
@@ -3068,6 +3538,9 @@ if __name__ == '__main__':
             log_event("JOB", "Job Worker 未启用", "WARN")
         refresh_sousaku_accounts_async("startup")
         refresh_hotgen_accounts_async("startup")
+        refresh_accounts_async("wavespeed", WAVESPEED_ACCOUNT_SERVICE.refresh_at_startup, reason="startup", logger=log_event)
+        if provider_registry.is_enabled("lovart"):
+            refresh_accounts_async("lovart", LOVART_ACCOUNTS.refresh_at_startup, reason="startup", logger=log_event)
         log_event("STARTUP", "接口", method="GET", path="/api/balance", name="余额")
         log_event("STARTUP", "接口", method="POST", path="/api/jobs", name="后台任务入队")
         log_event("STARTUP", "接口", method="GET", path="/api/jobs", name="后台任务列表")
@@ -3088,4 +3561,3 @@ if __name__ == '__main__':
         log_event("STARTUP", "接口", method="POST", path="/api/gallery/import", name="导入画廊")
         log_event("STARTUP", "接口", method="GET", path="/api/capabilities", name="能力探测")
     app.run(debug=True, port=port, threaded=True, use_reloader=config.BACKEND_USE_RELOADER)
-

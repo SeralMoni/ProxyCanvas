@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 # Runtime configuration bootstrap.
 #
 # config.py intentionally keeps only paths, defaults, and compatibility exports.
@@ -16,10 +18,13 @@ PROJECT_ROOT = os.path.dirname(BASE_DIR)
 CONFIG_DIR = os.path.join(PROJECT_ROOT, "config")
 APP_SETTINGS_PATH = os.path.join(CONFIG_DIR, "app_settings.json")
 PROVIDERS_SETTINGS_PATH = os.path.join(CONFIG_DIR, "providers.json")
+PROVIDER_PRESETS_DIR = os.path.join(CONFIG_DIR, "provider_presets")
 
 DEFAULT_SAVE_DIR = os.path.join(PROJECT_ROOT, "gallery")
 DEFAULT_SOUSAKU_CONFIG_PATH = os.path.join(CONFIG_DIR, "sousaku_config.json")
 DEFAULT_HOTGEN_CONFIG_PATH = os.path.join(CONFIG_DIR, "hotgen_config.json")
+DEFAULT_KAVILO_CONFIG_PATH = os.path.join(CONFIG_DIR, "kavilo_accounts.json")
+DEFAULT_OIIOII_CONFIG_PATH = os.path.join(CONFIG_DIR, "oiioii_accounts.json")
 
 DEFAULT_APP_SETTINGS: dict[str, Any] = {
     "server": {
@@ -60,6 +65,9 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
         "providerLimits": {
             "sousaku": 20,
             "hotgen": 20,
+            "weavy": 10,
+            "kavilo": 10,
+            "oiioii": 10,
             "cliproxy": 6,
             "nanobanana2": 6,
             "apimart": 20,
@@ -93,6 +101,74 @@ DEFAULT_APP_SETTINGS: dict[str, Any] = {
 
 SOUSAKU_GPT_WAN_RATIOS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"]
 SOUSAKU_MJ_RATIOS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]
+WEAVY_IMAGE_SIZES = ["auto", "1024x1024", "1536x1024", "1024x1536", "2048x2048", "2048x1152", "3840x2160", "2160x3840"]
+KAVILO_RATIOS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"]
+OIIOII_RATIOS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"]
+
+
+def _apimart_image_26_model(value: str, label: str, *, fixed_price: bool = False) -> dict[str, Any]:
+    ratios = ["auto", "1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9"]
+    if not fixed_price:
+        ratios += ["9:21", "2:1", "1:2", "3:1", "1:3"]
+    defaults: dict[str, Any] = {"ratio": "16:9", "resolution": "1K", "quality": "medium", "complexity": "high", "imageCount": 1}
+    controls = [
+        {"key": "ratio", "label": "比例", "type": "select", "options": ratios},
+        {"key": "resolution", "label": "分辨率", "type": "select", "options": ["1K", "2K", "4K"]},
+        {"key": "quality", "label": "画质", "type": "select", "options": ["low", "medium", "high", "xhigh", "max", "auto"]},
+        {"key": "complexity", "label": "规划强度", "type": "select", "options": ["low", "medium", "high"]},
+    ]
+    if fixed_price:
+        defaults["version"] = "flare"
+        controls.insert(0, {"key": "version", "label": "版本", "type": "select", "options": ["flare", "sunburst"]})
+    else:
+        defaults["moderation"] = "low"
+        controls.append({"key": "moderation", "label": "审核强度", "type": "select", "options": ["low", "auto"]})
+        controls.append({"key": "imageCount", "label": "数量", "type": "select", "options": [1, 2, 3, 4]})
+    return {
+        "value": value,
+        "label": label,
+        "defaults": defaults,
+        "controls": controls,
+        "constraints": {"fixedImageCount": 1} if fixed_price else {},
+        "features": {"referenceImage": True, "mask": not fixed_price},
+        "payload": {"size": "ratio", "resolution": "resolution"},
+    }
+
+
+def _cliproxy_gpt_image_model(value: str, label: str) -> dict[str, Any]:
+    return {
+        "value": value,
+        "label": label,
+        "defaults": {"ratio": "16:9", "resolution": "2K", "quality": "high", "imageCount": 1},
+        "controls": [
+            {"key": "ratio", "label": "比例", "type": "select", "options": ["1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "2:1", "1:2", "21:9", "9:21"]},
+            {"key": "resolution", "label": "分辨率", "type": "select", "options": ["1K", "2K", "4K"]},
+            {"key": "quality", "label": "画质", "type": "select", "options": ["low", "medium", "high"]},
+            {"key": "imageCount", "label": "数量", "type": "select", "options": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]},
+        ],
+        "features": {"referenceImage": True, "mask": True},
+        "payload": {
+            "size": "pixelSizeMap",
+            "resolution": "resolution",
+            "quality": "quality",
+            "count": "n",
+            "pixelSizeMap": {
+                "1:1": {"1K": "1024x1024", "2K": "2048x2048", "4K": "2880x2880"},
+                "3:2": {"1K": "1536x1024", "2K": "2048x1360", "4K": "3504x2336"},
+                "2:3": {"1K": "1024x1536", "2K": "1360x2048", "4K": "2336x3504"},
+                "4:3": {"1K": "1024x768", "2K": "2048x1536", "4K": "3264x2448"},
+                "3:4": {"1K": "768x1024", "2K": "1536x2048", "4K": "2448x3264"},
+                "5:4": {"1K": "1280x1024", "2K": "2560x2048", "4K": "3200x2560"},
+                "4:5": {"1K": "1024x1280", "2K": "2048x2560", "4K": "2560x3200"},
+                "16:9": {"1K": "1536x864", "2K": "2048x1152", "4K": "3840x2160"},
+                "9:16": {"1K": "864x1536", "2K": "1152x2048", "4K": "2160x3840"},
+                "2:1": {"1K": "2048x1024", "2K": "2688x1344", "4K": "3840x1920"},
+                "1:2": {"1K": "1024x2048", "2K": "1344x2688", "4K": "1920x3840"},
+                "21:9": {"1K": "2016x864", "2K": "2688x1152", "4K": "3840x1648"},
+                "9:21": {"1K": "864x2016", "2K": "1152x2688", "4K": "1648x3840"},
+            },
+        },
+    }
 
 
 DEFAULT_PROVIDERS_SETTINGS: dict[str, Any] = {
@@ -153,6 +229,9 @@ DEFAULT_PROVIDERS_SETTINGS: dict[str, Any] = {
                     "features": {"referenceImage": True, "mask": True},
                     "payload": {"size": "ratio", "resolution": "resolution"},
                 },
+                _apimart_image_26_model("gpt-image-2.6-flare", "GPT-Image-2.6 Flare"),
+                _apimart_image_26_model("gpt-image-2.6-sunburst", "GPT-Image-2.6 Sunburst"),
+                _apimart_image_26_model("gpt-image-2.6-ext", "GPT-Image-2.6 Ext", fixed_price=True),
             ],
             "capabilities": ["text-to-image", "reference-image", "task-polling"],
         },
@@ -187,39 +266,13 @@ DEFAULT_PROVIDERS_SETTINGS: dict[str, Any] = {
             "apiKey": "your-cliproxy-api-key",
             "defaultModel": "gpt-image-2",
             "models": [
-                {
-                    "value": "gpt-image-2",
-                    "label": "GPT-Image-2",
-                    "defaults": {"ratio": "16:9", "resolution": "2K", "quality": "high", "imageCount": 1},
-                    "controls": [
-                        {"key": "ratio", "label": "比例", "type": "select", "options": ["1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "2:1", "1:2", "21:9", "9:21"]},
-                        {"key": "resolution", "label": "分辨率", "type": "select", "options": ["1K", "2K", "4K"]},
-                        {"key": "quality", "label": "画质", "type": "select", "options": ["low", "medium", "high"]},
-                        {"key": "imageCount", "label": "数量", "type": "select", "options": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]},
-                    ],
-                    "features": {"referenceImage": True, "mask": True},
-                    "payload": {
-                        "size": "pixelSizeMap",
-                        "resolution": "resolution",
-                        "quality": "quality",
-                        "count": "n",
-                        "pixelSizeMap": {
-                            "1:1": {"1K": "1024x1024", "2K": "2048x2048", "4K": "2880x2880"},
-                            "3:2": {"1K": "1536x1024", "2K": "2048x1360", "4K": "3504x2336"},
-                            "2:3": {"1K": "1024x1536", "2K": "1360x2048", "4K": "2336x3504"},
-                            "4:3": {"1K": "1024x768", "2K": "2048x1536", "4K": "3264x2448"},
-                            "3:4": {"1K": "768x1024", "2K": "1536x2048", "4K": "2448x3264"},
-                            "5:4": {"1K": "1280x1024", "2K": "2560x2048", "4K": "3200x2560"},
-                            "4:5": {"1K": "1024x1280", "2K": "2048x2560", "4K": "2560x3200"},
-                            "16:9": {"1K": "1536x864", "2K": "2048x1152", "4K": "3840x2160"},
-                            "9:16": {"1K": "864x1536", "2K": "1152x2048", "4K": "2160x3840"},
-                            "2:1": {"1K": "2048x1024", "2K": "2688x1344", "4K": "3840x1920"},
-                            "1:2": {"1K": "1024x2048", "2K": "1344x2688", "4K": "1920x3840"},
-                            "21:9": {"1K": "2016x864", "2K": "2688x1152", "4K": "3840x1648"},
-                            "9:21": {"1K": "864x2016", "2K": "1152x2688", "4K": "1648x3840"},
-                        },
-                    },
-                },
+                _cliproxy_gpt_image_model("gpt-image-2", "GPT-Image-2"),
+                _cliproxy_gpt_image_model("gpt-image-2.5", "GPT-Image-2.5"),
+                _cliproxy_gpt_image_model("gpt-image-2.5-flare", "GPT-Image-2.5 Flare"),
+                _cliproxy_gpt_image_model("gpt-image-2.5-sunburst", "GPT-Image-2.5 Sunburst"),
+                _cliproxy_gpt_image_model("gpt-image-2.6", "GPT-Image-2.6"),
+                _cliproxy_gpt_image_model("gpt-image-2.6-flare", "GPT-Image-2.6 Flare"),
+                _cliproxy_gpt_image_model("gpt-image-2.6-sunburst", "GPT-Image-2.6 Sunburst"),
                 {
                     "value": "gemini-3.1-flash-image",
                     "label": "Gemini 3.1 Flash Image",
@@ -363,6 +416,109 @@ DEFAULT_PROVIDERS_SETTINGS["providers"]["hotgen"].update({
     "badgeColor": "#f97316",
 })
 
+DEFAULT_PROVIDERS_SETTINGS["providers"]["weavy"] = {
+    "label": "Weavy",
+    "type": "weavy",
+    "enabled": True,
+    "baseUrl": "https://api.weavy.ai",
+    "apiKey": "",
+    "defaultModel": "gpt-image-2",
+    "configPath": "config/weavy_config.json",
+    "models": [
+        {
+            "value": "gpt-image-2",
+            "label": "GPT Image 2",
+            "defaults": {"size": "1024x1024", "quality": "medium", "imageCount": 1},
+            "controls": [
+                {"key": "size", "label": "分辨率", "type": "select", "options": WEAVY_IMAGE_SIZES},
+                {"key": "quality", "label": "画质", "type": "select", "options": ["auto", "low", "medium", "high"]},
+                {"key": "imageCount", "label": "数量", "type": "select", "options": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]},
+            ],
+            "features": {"referenceImage": True, "mask": False},
+            "payload": {"size": "size", "quality": "quality"},
+        },
+    ],
+    "capabilities": ["text-to-image", "reference-image", "task-polling"],
+    "notes": "通过本地 Weavy SDK 提交 GPT Image 2 任务；有参考图时自动走 edit。",
+    "protocol": "images",
+    "stream": False,
+    "timeoutSeconds": 1200,
+    "badgeColor": "#ec4899",
+}
+
+DEFAULT_PROVIDERS_SETTINGS["providers"]["kavilo"] = {
+    "label": "Kavilo",
+    "type": "kavilo",
+    "enabled": True,
+    "baseUrl": "https://www.kavilocreativeai.app",
+    "apiKey": "",
+    "defaultModel": "gpt-image-2",
+    "configPath": "config/kavilo_accounts.json",
+    "accountCreditCapacity": 600,
+    "creditCosts": {
+        "1k": {"medium": 5, "high": 22},
+        "2k": {"medium": 11, "high": 40},
+        "4k": {"medium": 19, "high": 72},
+    },
+    "models": [
+        {
+            "value": "gpt-image-2",
+            "label": "GPT Image 2",
+            "defaults": {"ratio": "1:1", "quality": "medium", "resolution": "2K", "imageCount": 1, "output_format": "png"},
+            "controls": [
+                {"key": "ratio", "label": "比例", "type": "select", "options": KAVILO_RATIOS},
+                {"key": "quality", "label": "画质", "type": "select", "options": ["medium", "high"]},
+                {"key": "resolution", "label": "分辨率", "type": "select", "options": ["2K", "4K"]},
+                {"key": "imageCount", "label": "数量", "type": "select", "options": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]},
+            ],
+            "features": {"referenceImage": True, "mask": False},
+            "payload": {"aspect_ratio": "ratio", "quality": "quality", "resolution": "resolution", "num": "n", "output_format": "output_format"},
+        },
+    ],
+    "capabilities": ["text-to-image", "reference-image", "task-polling"],
+    "notes": "通过本地 Kavilo SDK 提交 GPT Image 2 任务；有参考图时自动上传引用图。",
+    "protocol": "images",
+    "stream": False,
+    "timeoutSeconds": 1200,
+    "badgeColor": "#8b5cf6",
+}
+
+DEFAULT_PROVIDERS_SETTINGS["providers"]["oiioii"] = {
+    "label": "OiiOii",
+    "type": "oiioii",
+    "enabled": True,
+    "baseUrl": "https://api.oiioii.ai",
+    "apiKey": "",
+    "defaultModel": "gpt-image-2",
+    "configPath": "config/oiioii_accounts.json",
+    "accountCreditCapacity": 200,
+    "perAccountLimit": 1,
+    "creditCosts": {
+        "2k": 11,
+        "4k": 20,
+    },
+    "models": [
+        {
+            "value": "gpt-image-2",
+            "label": "GPT Image 2",
+            "defaults": {"ratio": "1:1", "resolution": "2K", "imageCount": 1},
+            "controls": [
+                {"key": "ratio", "label": "比例", "type": "select", "options": OIIOII_RATIOS},
+                {"key": "resolution", "label": "分辨率", "type": "select", "options": ["2K", "4K"]},
+                {"key": "imageCount", "label": "数量", "type": "select", "options": [1, 2, 4]},
+            ],
+            "features": {"referenceImage": True, "mask": False},
+            "payload": {"aspect_ratio": "ratio", "resolution": "resolution", "num": "n"},
+        },
+    ],
+    "capabilities": ["text-to-image", "reference-image", "task-polling"],
+    "notes": "通过本地 OiiOii SDK 提交 GPT Image 2 任务；每个任务创建独立 workspace。",
+    "protocol": "images",
+    "stream": False,
+    "timeoutSeconds": 1200,
+    "badgeColor": "#14b8a6",
+}
+
 JOBS_DB_PATH = os.path.join(PROJECT_ROOT, "data", "jobs.sqlite")
 GALLERY_DB_PATH = os.path.join(PROJECT_ROOT, "data", "gallery.sqlite")
 TELEGRAPH_URL = "https://telegraph-image-92x.pages.dev"
@@ -379,11 +535,24 @@ def _read_json(path: str) -> dict[str, Any]:
         return {}
 
 
+def _load_provider_presets() -> dict[str, Any]:
+    presets = {}
+    for path in sorted(Path(PROVIDER_PRESETS_DIR).glob("*.json")):
+        provider = _read_json(str(path))
+        if provider.get("type") and isinstance(provider.get("models"), list):
+            presets[path.stem] = provider
+    return presets
+
+
+PROVIDER_PRESETS = _load_provider_presets()
+DEFAULT_PROVIDERS_SETTINGS["providers"].update(PROVIDER_PRESETS)
+DEFAULT_APP_SETTINGS["jobs"]["providerLimits"].setdefault("wavespeed", 10)
+DEFAULT_APP_SETTINGS["jobs"]["providerLimits"].setdefault("lovart", 4)
+
+
 def write_json(path: str, data: dict[str, Any]) -> None:
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as file:
-        json.dump(data, file, ensure_ascii=False, indent=2)
-        file.write("\n")
+    from services.file_io import atomic_write_bytes
+    atomic_write_bytes(path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
 def deep_merge(defaults: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -554,6 +723,13 @@ def normalized_providers_settings(raw: dict[str, Any] | None = None) -> dict[str
         provider["enabled"] = _bool_value(provider.get("enabled"), defaults.get("enabled", True))
         provider["baseUrl"] = str(provider.get("baseUrl") or defaults.get("baseUrl") or "")
         provider["apiKey"] = str(provider.get("apiKey") or defaults.get("apiKey") or "")
+        keys = provider.get("apiKeys", defaults.get("apiKeys", []))
+        provider["apiKeys"] = list(dict.fromkeys(key.strip() for key in keys if isinstance(key, str) and key.strip())) if isinstance(keys, list) else []
+        provider["perKeyLimit"] = _int_value(provider.get("perKeyLimit"), int(defaults.get("perKeyLimit") or 1), minimum=1, maximum=100)
+        if provider["type"] == "wavespeed":
+            provider["perAccountLimit"] = _int_value(provider.get("perAccountLimit", provider.get("perKeyLimit")), int(defaults.get("perAccountLimit") or 1), minimum=1, maximum=100)
+            provider["uploadConcurrency"] = _int_value(provider.get("uploadConcurrency"), int(defaults.get("uploadConcurrency") or 4), minimum=1, maximum=32)
+            provider["balanceCacheSeconds"] = _int_value(provider.get("balanceCacheSeconds"), int(defaults.get("balanceCacheSeconds") or 60), minimum=1, maximum=3600)
         provider["defaultModel"] = str(provider.get("defaultModel") or defaults.get("defaultModel") or "")
         provider["models"] = _normalize_provider_models(
             provider.get("models", defaults.get("models", [])),
@@ -565,14 +741,23 @@ def normalized_providers_settings(raw: dict[str, Any] | None = None) -> dict[str
         provider["stream"] = _bool_value(provider.get("stream"), defaults.get("stream", False))
         provider["timeoutSeconds"] = _int_value(provider.get("timeoutSeconds"), int(defaults.get("timeoutSeconds") or 1200), minimum=30, maximum=24 * 60 * 60)
         provider["badgeColor"] = _hex_color(provider.get("badgeColor"), defaults.get("badgeColor", "#8ecae6"))
+        request_defaults = provider.get("requestDefaults", defaults.get("requestDefaults", {}))
+        provider["requestDefaults"] = copy.deepcopy(request_defaults) if isinstance(request_defaults, dict) else {}
         if provider.get("endpointPath") or defaults.get("endpointPath"):
             provider["endpointPath"] = str(provider.get("endpointPath") or defaults.get("endpointPath") or "")
         if provider.get("responseFormat") or defaults.get("responseFormat"):
             provider["responseFormat"] = str(provider.get("responseFormat") or defaults.get("responseFormat") or "")
         if provider.get("imageAction") or defaults.get("imageAction"):
             provider["imageAction"] = str(provider.get("imageAction") or defaults.get("imageAction") or "")
-        if provider["type"] in {"sousaku", "hotgen"}:
-            fallback_config_path = "config/hotgen_config.json" if provider["type"] == "hotgen" else "config/sousaku_config.json"
+        if provider["type"] in {"sousaku", "hotgen", "weavy", "kavilo", "oiioii", "wavespeed", "lovart"}:
+            fallback_config_path = {
+                "hotgen": "config/hotgen_config.json",
+                "weavy": "config/weavy_config.json",
+                "kavilo": "config/kavilo_accounts.json",
+                "oiioii": "config/oiioii_accounts.json",
+                "wavespeed": "config/wavespeed_accounts.json",
+                "lovart": "config/lovart_accounts.json",
+            }.get(provider["type"], "config/sousaku_config.json")
             provider["configPath"] = str(provider.get("configPath") or defaults.get("configPath") or fallback_config_path)
     return data
 
@@ -626,7 +811,12 @@ def write_app_settings(settings: dict[str, Any]) -> None:
 
 
 def write_providers_settings(settings: dict[str, Any]) -> None:
-    write_json(PROVIDERS_SETTINGS_PATH, normalized_providers_settings(settings))
+    data = normalized_providers_settings(settings)
+    for provider in data["providers"].values():
+        if provider.get("type") in {"wavespeed", "lovart"}:
+            for key in ("apiKey", "apiKeys", "perKeyLimit"):
+                provider.pop(key, None)
+    write_json(PROVIDERS_SETTINGS_PATH, data)
 
 
 def _provider(provider_id: str) -> dict[str, Any]:
@@ -636,7 +826,7 @@ def _provider(provider_id: str) -> dict[str, Any]:
 def apply_runtime_config() -> None:
     global APP_SETTINGS, PROVIDERS_SETTINGS
     global SERVER_PORT, FRONTEND_PORT, BACKEND_USE_RELOADER
-    global OPENAI_SAVE_DIR, NANOBANANA2_SAVE_DIR, CLIPROXY_SAVE_DIR, SOUSAKU_SAVE_DIR, HOTGEN_SAVE_DIR
+    global OPENAI_SAVE_DIR, NANOBANANA2_SAVE_DIR, CLIPROXY_SAVE_DIR, SOUSAKU_SAVE_DIR, HOTGEN_SAVE_DIR, WEAVY_SAVE_DIR, KAVILO_SAVE_DIR, OIIOII_SAVE_DIR
     global GALLERY_THUMBNAIL_WIDTH, GALLERY_THUMBNAIL_QUALITY, GALLERY_THUMBNAIL_CACHE_MAX_GB
     global GALLERY_COLUMNS, GALLERY_DISPLAY_MODE, GALLERY_PAGE_SIZE
     global GALLERY_DELETE_LOCAL_FILE, GALLERY_DELETE_IMPORTED_ORIGINAL
@@ -646,7 +836,7 @@ def apply_runtime_config() -> None:
     global LOG_LEVEL, LOG_COLOR, SOUSAKU_PROGRESS_PANEL
     global ENABLE_NANOBANANA2_JAILBREAK, NANOBANANA2_JAILBREAK_PROMPT
     global API_KEY, API_BASE_URL, OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_IMAGE_MODEL
-    global NANOBANANA2_API_KEY, NANOBANANA2_BASE_URL, CLIPROXY_API_KEY, CLIPROXY_BASE_URL, SOUSAKU_CONFIG_PATH, HOTGEN_CONFIG_PATH
+    global NANOBANANA2_API_KEY, NANOBANANA2_BASE_URL, CLIPROXY_API_KEY, CLIPROXY_BASE_URL, SOUSAKU_CONFIG_PATH, HOTGEN_CONFIG_PATH, WEAVY_CONFIG_PATH, KAVILO_CONFIG_PATH, OIIOII_CONFIG_PATH
 
     APP_SETTINGS = normalized_app_settings()
     PROVIDERS_SETTINGS = normalized_providers_settings()
@@ -660,6 +850,9 @@ def apply_runtime_config() -> None:
     CLIPROXY_SAVE_DIR = OPENAI_SAVE_DIR
     SOUSAKU_SAVE_DIR = OPENAI_SAVE_DIR
     HOTGEN_SAVE_DIR = OPENAI_SAVE_DIR
+    WEAVY_SAVE_DIR = OPENAI_SAVE_DIR
+    KAVILO_SAVE_DIR = OPENAI_SAVE_DIR
+    OIIOII_SAVE_DIR = OPENAI_SAVE_DIR
 
     GALLERY_THUMBNAIL_WIDTH = APP_SETTINGS["gallery"]["thumbnailWidth"]
     GALLERY_THUMBNAIL_QUALITY = APP_SETTINGS["gallery"]["thumbnailQuality"]
@@ -695,6 +888,9 @@ def apply_runtime_config() -> None:
     cliproxy = _provider("cliproxy")
     sousaku = _provider("sousaku")
     hotgen = _provider("hotgen")
+    weavy = _provider("weavy")
+    kavilo = _provider("kavilo")
+    oiioii = _provider("oiioii")
 
     API_KEY = apimart.get("apiKey", "")
     API_BASE_URL = apimart.get("baseUrl", "")
@@ -707,6 +903,9 @@ def apply_runtime_config() -> None:
     CLIPROXY_BASE_URL = cliproxy.get("baseUrl", "")
     SOUSAKU_CONFIG_PATH = _resolve_project_path(sousaku.get("configPath") or "config/sousaku_config.json")
     HOTGEN_CONFIG_PATH = _resolve_project_path(hotgen.get("configPath") or "config/hotgen_config.json")
+    WEAVY_CONFIG_PATH = _resolve_project_path(weavy.get("configPath") or "config/weavy_config.json")
+    KAVILO_CONFIG_PATH = _resolve_project_path(kavilo.get("configPath") or "config/kavilo_accounts.json")
+    OIIOII_CONFIG_PATH = _resolve_project_path(oiioii.get("configPath") or "config/oiioii_accounts.json")
 
 
 apply_runtime_config()

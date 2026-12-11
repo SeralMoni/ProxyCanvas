@@ -30,6 +30,21 @@ def _display_config_path(path: str | os.PathLike[str]) -> str:
         return str(path)
 
 
+def _config_files() -> dict[str, dict[str, str | bool]]:
+    paths = {
+        "appSettings": APP_SETTINGS_PATH,
+        "providers": PROVIDERS_SETTINGS_PATH,
+    }
+    for provider_id, provider in provider_registry.provider_settings()["providers"].items():
+        configured_path = provider.get("configPath")
+        if configured_path and provider_id not in paths:
+            paths[provider_id] = Path(config._resolve_project_path(configured_path))
+    return {
+        key: {"path": _display_config_path(path), "exists": path.is_file()}
+        for key, path in paths.items()
+    }
+
+
 def _read_app_settings() -> dict[str, Any]:
     return config.read_app_settings()
 
@@ -128,12 +143,7 @@ def get_settings():
                 "color": _setting(app_settings["logging"]["color"], raw_app_settings, "logging", "color"),
                 "sousakuProgressPanel": _setting(app_settings["logging"]["sousakuProgressPanel"], raw_app_settings, "logging", "sousakuProgressPanel"),
             },
-            "configFiles": {
-                "appSettings": {"path": "config/app_settings.json", "exists": APP_SETTINGS_PATH.exists()},
-                "providers": {"path": "config/providers.json", "exists": PROVIDERS_SETTINGS_PATH.exists()},
-                "sousaku": {"path": _display_config_path(config.SOUSAKU_CONFIG_PATH), "exists": Path(config.SOUSAKU_CONFIG_PATH).exists()},
-                "hotgen": {"path": _display_config_path(config.HOTGEN_CONFIG_PATH), "exists": Path(config.HOTGEN_CONFIG_PATH).exists()},
-            },
+            "configFiles": _config_files(),
         },
     })
 
@@ -203,6 +213,8 @@ def update_provider(provider_id: str):
         updated = provider_registry.update_provider(provider_id, payload)
     except KeyError:
         return jsonify({"success": False, "error": {"message": "Provider not found"}}), 404
+    except ValueError as exc:
+        return jsonify({"success": False, "error": {"message": str(exc)}}), 409
     return jsonify({"success": True, "data": updated})
 
 

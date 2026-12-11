@@ -148,6 +148,8 @@ class APIMartAdapter(FlaskEndpointAdapter):
             status_payload = self._call_status_endpoint(task_id)
             data = status_payload.get("data") if isinstance(status_payload.get("data"), dict) else {}
             status = str(data.get("status") or status_payload.get("status") or "").lower()
+            if not status and status_payload.get("error"):
+                raise ProviderError(self._error_message(status_payload, "APIMart task lookup failed"))
             progress = self._safe_int(data.get("progress"), default=0)
             images = self._extract_images(data)
             normalized = self._normalize_images(images, job["id"])
@@ -159,7 +161,7 @@ class APIMartAdapter(FlaskEndpointAdapter):
             if status in {"completed", "success", "succeeded"}:
                 return normalized
             if status in {"failed", "error", "cancelled", "timeout"}:
-                raise ProviderError(self._error_message(status_payload, "APIMart task failed"))
+                raise ProviderError(self._error_message(data, self._error_message(status_payload, "APIMart task failed")))
             time.sleep(self.poll_interval)
 
     def _call_status_endpoint(self, task_id: str) -> dict[str, Any]:

@@ -137,13 +137,13 @@ export async function checkGenerationJob(jobId: string): Promise<GenerationJobRe
 export async function listGenerationJobs(params?: {
     status?: string;
     active?: boolean;
-    limit?: number;
+    limit?: number | 'all';
 }): Promise<{ success: boolean; data: GenerationJob[]; error?: { message: string } }> {
     const response = await api.get('/jobs', {
         params: {
             status: params?.status || undefined,
             active: params?.active ? '1' : undefined,
-            limit: params?.limit || 100,
+            limit: params?.limit === 'all' ? 'all' : params?.limit,
         },
         timeout: 30000,
     });
@@ -173,10 +173,10 @@ export interface ProviderAccount {
     id: string;
     provider: string;
     label: string;
-    status: 'available' | 'busy' | 'low_quota' | 'invalid' | 'disabled';
+    status: 'available' | 'busy' | 'low_quota' | 'invalid' | 'disabled' | 'unknown' | 'rate_limited';
     quota?: {
         total?: number;
-        remaining?: number;
+        remaining?: number | null;
         unit?: string;
     };
     running_jobs?: number;
@@ -201,7 +201,12 @@ export async function listProviderAccounts(provider = 'sousaku', options?: { ref
     return response.data;
 }
 
-export async function addSousakuTokens(tokens: string, provider = 'sousaku'): Promise<{
+const mutationRequestOptions = {
+    timeout: 120000,
+    validateStatus: (status: number) => status < 500,
+};
+
+export async function addProviderAccounts(tokens: string, provider = 'sousaku'): Promise<{
     success: boolean;
     added?: number;
     skipped?: number;
@@ -209,25 +214,46 @@ export async function addSousakuTokens(tokens: string, provider = 'sousaku'): Pr
     refreshed?: number;
     error?: { message: string };
 }> {
-    const response = await api.post(`/provider-accounts/${encodeURIComponent(provider)}/tokens`, { tokens }, {
-        timeout: 120000,
-    });
+    const response = await api.post(`/provider-accounts/${encodeURIComponent(provider)}/tokens`, { tokens }, mutationRequestOptions);
     return response.data;
 }
 
-export async function refreshSousakuAccount(accountId: string, provider = 'sousaku'): Promise<{
+export async function beginProviderOAuth(provider: string): Promise<{
+    success: boolean;
+    authorization_url?: string;
+    error?: { message: string };
+}> {
+    const response = await api.post(`/provider-accounts/${encodeURIComponent(provider)}/oauth`, {}, mutationRequestOptions);
+    return response.data;
+}
+
+export async function refreshProviderAccount(accountId: string, provider = 'sousaku'): Promise<{
     success: boolean;
     provider?: string;
     account_id?: string;
     error?: { message: string };
 }> {
-    const response = await api.post(`/provider-accounts/${encodeURIComponent(provider)}/${encodeURIComponent(accountId)}/refresh`, {}, {
-        timeout: 120000,
+    const response = await api.post(`/provider-accounts/${encodeURIComponent(provider)}/${encodeURIComponent(accountId)}/refresh`, {}, mutationRequestOptions);
+    return response.data;
+}
+
+export async function openOiiOiiManualSignIn(accountId: string): Promise<{
+    success: boolean;
+    provider?: string;
+    account_id?: string;
+    url?: string;
+    profile_dir?: string;
+    browser?: string;
+    message?: string;
+    error?: { message: string };
+}> {
+    const response = await api.post(`/provider-accounts/oiioii/${encodeURIComponent(accountId)}/signin`, {}, {
+        timeout: 30000,
     });
     return response.data;
 }
 
-export async function updateSousakuAccount(accountId: string, updates: { disabled: boolean }, provider = 'sousaku'): Promise<{
+export async function updateProviderAccount(accountId: string, updates: { disabled: boolean }, provider = 'sousaku'): Promise<{
     success: boolean;
     provider?: string;
     account_id?: string;
@@ -235,18 +261,20 @@ export async function updateSousakuAccount(accountId: string, updates: { disable
     error?: { message: string };
 }> {
     const response = await api.patch(`/provider-accounts/${encodeURIComponent(provider)}/${encodeURIComponent(accountId)}`, updates, {
+        ...mutationRequestOptions,
         timeout: 30000,
     });
     return response.data;
 }
 
-export async function deleteSousakuAccount(accountId: string, provider = 'sousaku'): Promise<{
+export async function deleteProviderAccount(accountId: string, provider = 'sousaku'): Promise<{
     success: boolean;
     provider?: string;
     account_id?: string;
     error?: { message: string };
 }> {
     const response = await api.delete(`/provider-accounts/${encodeURIComponent(provider)}/${encodeURIComponent(accountId)}`, {
+        ...mutationRequestOptions,
         timeout: 30000,
     });
     return response.data;
@@ -356,8 +384,12 @@ export interface RuntimeProvider {
     source: string;
     baseUrl: string;
     apiKey: string;
+    apiKeys?: string[];
+    perKeyLimit?: number;
+    perAccountLimit?: number;
     defaultModel: string;
     models: Array<{
+        [key: string]: unknown;
         value: string;
         label?: string;
         defaults?: Record<string, unknown>;
@@ -369,10 +401,12 @@ export interface RuntimeProvider {
             min?: number;
             max?: number;
             step?: number;
+            requiresReferenceImage?: boolean;
         }>;
         constraints?: Record<string, unknown>;
         features?: Record<string, unknown>;
         payload?: Record<string, unknown>;
+        routes?: Record<string, string>;
     }>;
     capabilities: string[];
     notes?: string;
@@ -381,6 +415,9 @@ export interface RuntimeProvider {
     timeoutSeconds?: number;
     badgeColor?: string;
     builtin?: boolean;
+    requestDefaults?: Record<string, unknown>;
+    accountsManaged?: boolean;
+    accountAuth?: string;
 }
 
 export async function loadBackendSettings(): Promise<BackendSettings> {
@@ -492,6 +529,10 @@ export async function loadRuntimeProviders(): Promise<RuntimeProvider[]> {
 }
 
 export async function createRuntimeProvider(payload: {
+    apiKeys?: string[];
+    perKeyLimit?: number;
+    perAccountLimit?: number;
+    requestDefaults?: Record<string, unknown>;
     id?: string;
     label: string;
     type?: string;
@@ -513,6 +554,10 @@ export async function createRuntimeProvider(payload: {
 }
 
 export async function saveRuntimeProvider(providerId: string, patch: {
+    apiKeys?: string[];
+    perKeyLimit?: number;
+    perAccountLimit?: number;
+    requestDefaults?: Record<string, unknown>;
     label?: string;
     type?: string;
     protocol?: string;
@@ -528,11 +573,12 @@ export async function saveRuntimeProvider(providerId: string, patch: {
     timeoutSeconds?: number;
     badgeColor?: string;
 }): Promise<RuntimeProvider> {
-    const response = await api.patch<{ success: boolean; data: RuntimeProvider }>(`/providers/${providerId}`, patch, {
+    const response = await api.patch<{ success: boolean; data: RuntimeProvider; error?: { message?: string } }>(`/providers/${providerId}`, patch, {
         timeout: 30000,
+        validateStatus: mutationRequestOptions.validateStatus,
     });
     if (!response.data.success) {
-        throw new Error('Failed to save provider');
+        throw new Error(response.data.error?.message || 'Failed to save provider');
     }
     return response.data.data;
 }
@@ -627,6 +673,7 @@ export async function uploadImage(file: File): Promise<{
 }
 
 export interface ReferenceImageAsset {
+    entry_id: number;
     ref_id: string;
     name: string;
     local_url: string;
@@ -663,9 +710,9 @@ export async function importReferenceImageUrl(url: string): Promise<ReferenceIma
     return response.data.data;
 }
 
-export async function loadReferenceImages(limit = 120, offset = 0): Promise<{ items: ReferenceImageAsset[]; total: number }> {
-    const response = await api.get<{ success: boolean; data: ReferenceImageAsset[]; total?: number; error?: { message?: string } }>('/reference-images', {
-        params: { limit, offset },
+export async function loadReferenceImages(limit = 120, before?: number) {
+    const response = await api.get<{ success: boolean; data: ReferenceImageAsset[]; total: number; has_more: boolean; error?: { message?: string } }>('/reference-images', {
+        params: { limit, before },
         timeout: 30000,
     });
     if (!response.data.success) {
@@ -673,13 +720,15 @@ export async function loadReferenceImages(limit = 120, offset = 0): Promise<{ it
     }
     return {
         items: response.data.data,
-        total: response.data.total ?? response.data.data.length,
+        total: response.data.total,
+        hasMore: response.data.has_more,
     };
 }
 
-export async function deleteReferenceImage(refId: string): Promise<void> {
+export async function deleteReferenceImage(refId: string, entryId: number): Promise<void> {
     try {
         const response = await api.delete<{ success: boolean; error?: { message?: string } }>(`/reference-images/${encodeURIComponent(refId)}`, {
+            params: { entry_id: entryId },
             timeout: 30000,
         });
         if (!response.data.success) {

@@ -15,6 +15,10 @@ class ProviderTimeout(ProviderError):
     pass
 
 
+class ProviderCancelled(ProviderError):
+    pass
+
+
 class ProviderAdapter(ABC):
     name: str
 
@@ -22,7 +26,7 @@ class ProviderAdapter(ABC):
     def run(self, job: dict[str, Any], store: JobStore) -> list[dict[str, Any]]:
         """Run a queued job to completion and return normalized image records."""
 
-    def normalize_payload(self, job: dict[str, Any]) -> dict[str, Any]:
+    def normalize_payload(self, job: dict[str, Any], *, provider_config: dict[str, Any] | None = None) -> dict[str, Any]:
         params = dict(job.get("params") or {})
         params.setdefault("prompt", job.get("prompt") or "")
         images = job.get("input_images")
@@ -37,4 +41,4 @@ class ProviderAdapter(ABC):
             )
         if images:
             params.setdefault("image_urls", images)
-        return translate_provider_payload(str(job.get("provider") or self.name), params)
+        return translate_provider_payload(str(job.get("provider") or self.name), params, provider_config=provider_config)

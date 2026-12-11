@@ -454,6 +454,7 @@ export function Gallery() {
     // Filter images based on current filters
     const filteredImages = useMemo(() => {
         const query = normalizeSearchText(filters.searchQuery);
+        const selectedDates = new Set(filters.selectedDates);
         return images.filter((img) => {
             if (query) {
                 const prompt = normalizeSearchText(img.prompt);
@@ -461,10 +462,9 @@ export function Gallery() {
                     return false;
                 }
             }
-            if (filters.selectedDate) {
+            if (selectedDates.size > 0) {
                 const imgDate = format(new Date(img.createdAt), 'yyyy-MM-dd');
-                const filterDate = format(filters.selectedDate, 'yyyy-MM-dd');
-                if (imgDate !== filterDate) {
+                if (!selectedDates.has(imgDate)) {
                     return false;
                 }
             }
@@ -480,16 +480,13 @@ export function Gallery() {
         });
     }, [images, filters]);
     const virtualMasonryKey = useMemo(() => {
-        const selectedDate = filters.selectedDate
-            ? format(filters.selectedDate, 'yyyy-MM-dd')
-            : '';
         return [
             normalizeSearchText(filters.searchQuery),
-            selectedDate,
+            filters.selectedDates.join(','),
             filters.selectedTags.join('\u001f'),
             filters.showFavoritesOnly ? 'favorites' : 'all',
         ].join('\u001e');
-    }, [filters.searchQuery, filters.selectedDate, filters.selectedTags, filters.showFavoritesOnly]);
+    }, [filters.searchQuery, filters.selectedDates, filters.selectedTags, filters.showFavoritesOnly]);
     const pageSize = Math.max(1, Math.floor(galleryPageSize || INITIAL_LOAD));
     const pageCount = Math.max(1, Math.ceil(filteredImages.length / pageSize));
     const safeCurrentPage = Math.min(currentPage, pageCount);

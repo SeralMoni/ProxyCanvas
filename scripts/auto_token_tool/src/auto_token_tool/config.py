@@ -147,6 +147,7 @@ class AppConfig:
         if provider_id not in {"sousaku", "hotgen"}:
             raise ConfigError("service.provider_id must be one of: sousaku, hotgen")
         self.service.provider_id = provider_id
+        self._align_provider_defaults(provider_id)
         if self.verification.source not in {"manual", "fixed", "gmail_script", "microsoft_graph"}:
             raise ConfigError("verification.source must be one of: manual, fixed, gmail_script, microsoft_graph")
         if self.registration.email_alias_mode not in {"none", "gmail_dot", "list"}:
@@ -159,6 +160,20 @@ class AppConfig:
             raise ConfigError("verification.max_code_attempts must be >= 1")
         if self.registration.gmail_max_dots < 0:
             raise ConfigError("registration.gmail_max_dots must be >= 0")
+
+    def _align_provider_defaults(self, provider_id: str) -> None:
+        defaults = _PROVIDER_DEFAULTS[provider_id]
+        for section, field_name in _PROVIDER_SCOPED_FIELDS:
+            obj = getattr(self, section)
+            current = getattr(obj, field_name)
+            desired = defaults[section][field_name]
+            known_values = {
+                provider_defaults[section][field_name]
+                for provider_defaults in _PROVIDER_DEFAULTS.values()
+                if field_name in provider_defaults.get(section, {})
+            }
+            if current in known_values and current != desired:
+                setattr(obj, field_name, desired)
 
 
 def _load_mapping(path: Path) -> dict[str, Any]:
@@ -183,3 +198,71 @@ def _coerce(model: type, data: dict[str, Any]) -> Any:
         data = {}
     fields = model.__dataclass_fields__.keys()
     return model(**{key: value for key, value in data.items() if key in fields})
+
+
+_PROVIDER_DEFAULTS = {
+    "sousaku": {
+        "service": {
+            "name": "sousaku",
+            "signin_base_url": "https://sousaku.ai/zh-CN/signin",
+            "app_base_url": "https://sousaku.ai/zh-CN",
+            "api_base_url": "https://api.sousaku.ai",
+            "cookie_domain": ".sousaku.ai",
+        },
+        "browser": {
+            "profile_root": "runtime/browser-profiles/sousaku",
+        },
+        "verification": {
+            "outlook_cards_path": "data/sousaku/outlook_cards.txt",
+        },
+        "accounts": {
+            "path": "data/sousaku/accounts.yaml",
+            "tokens_path": "data/sousaku/tokens.yaml",
+        },
+        "generation": {
+            "save_dir": "data/sousaku/generated",
+        },
+        "chain": {
+            "proxycanvas_config_path": "../../config/sousaku_config.json",
+        },
+    },
+    "hotgen": {
+        "service": {
+            "name": "hotgen",
+            "signin_base_url": "https://hotgen.ai/zh-CN/signin",
+            "app_base_url": "https://hotgen.ai/zh-CN",
+            "api_base_url": "https://api.hotgen.ai",
+            "cookie_domain": ".hotgen.ai",
+        },
+        "browser": {
+            "profile_root": "runtime/browser-profiles/hotgen",
+        },
+        "verification": {
+            "outlook_cards_path": "data/hotgen/outlook_cards.txt",
+        },
+        "accounts": {
+            "path": "data/hotgen/accounts.yaml",
+            "tokens_path": "data/hotgen/tokens.yaml",
+        },
+        "generation": {
+            "save_dir": "data/hotgen/generated",
+        },
+        "chain": {
+            "proxycanvas_config_path": "../../config/hotgen_config.json",
+        },
+    },
+}
+
+_PROVIDER_SCOPED_FIELDS = (
+    ("service", "name"),
+    ("service", "signin_base_url"),
+    ("service", "app_base_url"),
+    ("service", "api_base_url"),
+    ("service", "cookie_domain"),
+    ("browser", "profile_root"),
+    ("verification", "outlook_cards_path"),
+    ("accounts", "path"),
+    ("accounts", "tokens_path"),
+    ("generation", "save_dir"),
+    ("chain", "proxycanvas_config_path"),
+)

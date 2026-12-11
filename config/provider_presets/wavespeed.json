@@ -1,0 +1,371 @@
+{
+  "label": "WaveSpeed",
+  "type": "wavespeed",
+  "protocol": "wavespeed",
+  "enabled": true,
+  "baseUrl": "https://api.wavespeed.ai/api/v3",
+  "uploadConcurrency": 4,
+  "balanceCacheSeconds": 60,
+  "defaultModel": "gpt-image-2.6-flare",
+  "models": [
+    {
+      "value": "gpt-image-2.6-flare",
+      "label": "GPT-Image-2.6 Flare",
+      "routes": {
+        "generate": "openai/gpt-image-2.6-flare/text-to-image",
+        "edit": "openai/gpt-image-2.6-flare/edit"
+      },
+      "defaults": {
+        "ratio": "1:1",
+        "resolution": "1K",
+        "quality": "medium",
+        "complexity": "high",
+        "outputFormat": "png",
+        "imageCount": 1
+      },
+      "controls": [
+        {
+          "key": "ratio",
+          "label": "比例",
+          "type": "select",
+          "options": [
+            "1:1",
+            "1:2",
+            "2:1",
+            "1:3",
+            "3:1",
+            "2:3",
+            "3:2",
+            "3:4",
+            "4:3",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "9:21",
+            "21:9"
+          ]
+        },
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "select",
+          "options": [
+            {
+              "value": "1K",
+              "label": "1K"
+            },
+            {
+              "value": "2K",
+              "label": "2K"
+            },
+            {
+              "value": "4K",
+              "label": "4K"
+            }
+          ]
+        },
+        {
+          "key": "quality",
+          "label": "质量",
+          "type": "select",
+          "options": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "key": "complexity",
+          "label": "复杂度",
+          "type": "select",
+          "options": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "key": "outputFormat",
+          "label": "输出格式",
+          "type": "select",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WEBP"
+            }
+          ]
+        }
+      ],
+      "constraints": {
+        "fixedImageCount": 1,
+        "maxReferenceImages": 16
+      },
+      "features": {
+        "referenceImage": true,
+        "mask": true
+      },
+      "payload": {
+        "aspect_ratio": "ratio",
+        "resolution": "resolution",
+        "quality": "quality",
+        "complexity": "complexity",
+        "output_format": "outputFormat"
+      }
+    },
+    {
+      "value": "gpt-image-2.6-sunburst",
+      "label": "GPT-Image-2.6 Sunburst",
+      "routes": {
+        "generate": "openai/gpt-image-2.6-sunburst/text-to-image",
+        "edit": "openai/gpt-image-2.6-sunburst/edit"
+      },
+      "defaults": {
+        "ratio": "1:1",
+        "resolution": "1K",
+        "quality": "medium",
+        "complexity": "high",
+        "outputFormat": "png",
+        "imageCount": 1
+      },
+      "controls": [
+        {
+          "key": "ratio",
+          "label": "比例",
+          "type": "select",
+          "options": [
+            "1:1",
+            "1:2",
+            "2:1",
+            "1:3",
+            "3:1",
+            "2:3",
+            "3:2",
+            "3:4",
+            "4:3",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "9:21",
+            "21:9"
+          ]
+        },
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "select",
+          "options": [
+            {
+              "value": "1K",
+              "label": "1K"
+            },
+            {
+              "value": "2K",
+              "label": "2K"
+            },
+            {
+              "value": "4K",
+              "label": "4K"
+            }
+          ]
+        },
+        {
+          "key": "quality",
+          "label": "质量",
+          "type": "select",
+          "options": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "key": "complexity",
+          "label": "复杂度",
+          "type": "select",
+          "options": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "key": "outputFormat",
+          "label": "输出格式",
+          "type": "select",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG"
+            },
+            {
+              "value": "webp",
+              "label": "WEBP"
+            }
+          ]
+        }
+      ],
+      "constraints": {
+        "fixedImageCount": 1,
+        "maxReferenceImages": 16
+      },
+      "features": {
+        "referenceImage": true,
+        "mask": true
+      },
+      "payload": {
+        "aspect_ratio": "ratio",
+        "resolution": "resolution",
+        "quality": "quality",
+        "complexity": "complexity",
+        "output_format": "outputFormat"
+      }
+    },
+    {
+      "value": "seedream-5.5",
+      "label": "Seedream 5.5",
+      "routes": {
+        "generate": "bytedance/seedream-v5.5",
+        "edit": "bytedance/seedream-v5.5/edit"
+      },
+      "defaults": {
+        "ratio": "1:1",
+        "resolution": "1K",
+        "outputFormat": "png",
+        "background": "auto",
+        "imageCount": 1
+      },
+      "controls": [
+        {
+          "key": "ratio",
+          "label": "比例",
+          "type": "select",
+          "options": [
+            "1:1",
+            "1:2",
+            "2:1",
+            "1:3",
+            "3:1",
+            "2:3",
+            "3:2",
+            "3:4",
+            "4:3",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "9:21",
+            "21:9"
+          ]
+        },
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "select",
+          "options": [
+            {
+              "value": "1K",
+              "label": "1K"
+            },
+            {
+              "value": "1.5K",
+              "label": "1.5K"
+            },
+            {
+              "value": "2K",
+              "label": "2K"
+            },
+            {
+              "value": "3K",
+              "label": "3K"
+            }
+          ]
+        },
+        {
+          "key": "outputFormat",
+          "label": "输出格式",
+          "type": "select",
+          "options": [
+            {
+              "value": "png",
+              "label": "PNG"
+            },
+            {
+              "value": "jpeg",
+              "label": "JPEG"
+            }
+          ]
+        },
+        {
+          "key": "background",
+          "label": "背景",
+          "type": "select",
+          "options": [
+            {
+              "value": "auto",
+              "label": "自动"
+            },
+            {
+              "value": "transparent",
+              "label": "透明"
+            },
+            {
+              "value": "opaque",
+              "label": "不透明"
+            }
+          ]
+        }
+      ],
+      "constraints": {
+        "fixedImageCount": 1,
+        "maxReferenceImages": 10,
+        "outputFormatByBackground": {
+          "transparent": [
+            "png"
+          ]
+        }
+      },
+      "features": {
+        "referenceImage": true,
+        "mask": false
+      },
+      "payload": {
+        "aspect_ratio": "ratio",
+        "resolution": "resolution",
+        "output_format": "outputFormat",
+        "background": "background"
+      }
+    }
+  ],
+  "capabilities": [
+    "text-to-image",
+    "reference-image",
+    "mask",
+    "resume"
+  ],
+  "timeoutSeconds": 3600,
+  "badgeColor": "#6366f1",
+  "requestDefaults": {
+    "enable_content_filter": false
+  },
+  "notes": "",
+  "configPath": "config/wavespeed_accounts.json",
+  "perAccountLimit": 1
+}

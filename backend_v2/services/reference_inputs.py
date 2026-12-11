@@ -57,6 +57,8 @@ def normalize_reference_input(item: Any) -> dict[str, str] | None:
             ref["public_url"] = public_url
         if name:
             ref["name"] = name
+        if item.get("role") == "style":
+            ref["role"] = "style"
 
         return ref if (ref_id or url or public_url) else None
 
@@ -107,6 +109,13 @@ def load_reference_image(value: Any, *, timeout: int = 30, proxies: Any = None) 
 
 
 def import_remote_reference_image(url: str, *, timeout: int = 30, proxies: Any = None, name: str | None = None) -> ReferenceImage:
+    asset = import_remote_reference_asset(url, timeout=timeout, proxies=proxies, name=name)
+    return ReferenceImage(data=asset.path.read_bytes(), content_type=asset.content_type,
+                          suffix=asset.suffix, cache_hit=False, ref_id=asset.ref_id)
+
+
+def import_remote_reference_asset(url: str, *, timeout: int = 30, proxies: Any = None,
+                                  name: str | None = None, new_entry: bool = False) -> reference_library.ReferenceAsset:
     response = requests.get(url, timeout=timeout, proxies=config.HTTP_PROXIES if proxies is None else proxies)
     response.raise_for_status()
     data = response.content
@@ -114,14 +123,7 @@ def import_remote_reference_image(url: str, *, timeout: int = 30, proxies: Any =
         raise ValueError("远程参考图过大")
     content_type = _content_type(response.headers.get("Content-Type", ""))
     filename = name or _filename_from_url(url) or f"remote_{hashlib.sha1(url.encode('utf-8')).hexdigest()[:12]}{_suffix_from_content_type(content_type)}"
-    asset = reference_library.save_reference_file(data, filename=filename, content_type=content_type)
-    return ReferenceImage(
-        data=asset.path.read_bytes(),
-        content_type=asset.content_type,
-        suffix=asset.suffix,
-        cache_hit=False,
-        ref_id=asset.ref_id,
-    )
+    return reference_library.save_reference_file(data, filename=filename, content_type=content_type, new_entry=new_entry)
 
 
 def _clean_ref_id(value: Any) -> str | None:

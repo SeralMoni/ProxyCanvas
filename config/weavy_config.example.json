@@ -1,0 +1,27 @@
+{
+  "api_url": "https://api.weavy.ai",
+  "app_url": "https://app.weavy.ai",
+  "app_version": "4.1.557",
+  "api_key": "",
+  "timeout": 60,
+  "generation_timeout": 1200,
+  "poll_interval": 3,
+  "token_leeway_seconds": 300,
+  "model_credits": {
+    "auto": 1,
+    "low": 1,
+    "medium": 9,
+    "high": 37
+  },
+  "accounts": [
+    {
+      "label": "default",
+      "enabled": true,
+      "email": "",
+      "uid": "",
+      "refresh_token": "",
+      "id_token": "",
+      "expires_at": 0
+    }
+  ]
+}

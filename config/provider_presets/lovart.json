@@ -1,0 +1,509 @@
+{
+  "label": "Lovart",
+  "type": "lovart",
+  "protocol": "mcp",
+  "enabled": true,
+  "baseUrl": "https://lgw.lovart.ai/v1/openapi/mcp/widgets",
+  "configPath": "config/lovart_accounts.json",
+  "accountAuth": "oauth",
+  "defaultModel": "openai/gpt-image-2-6-flare",
+  "models": [
+    {
+      "value": "openai/gpt-image-2-6-flare",
+      "label": "GPT Image 2.6 Flare",
+      "defaults": {
+        "ratio": "1:1",
+        "resolution": "1K",
+        "quality": "auto",
+        "outputFormat": "png",
+        "transparentBackground": false,
+        "imageCount": 1
+      },
+      "controls": [
+        {
+          "key": "ratio",
+          "label": "比例",
+          "type": "select",
+          "options": [
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "9:16",
+            "16:9"
+          ]
+        },
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "select",
+          "options": [
+            "1K",
+            "2K",
+            "4K"
+          ]
+        },
+        {
+          "key": "quality",
+          "label": "质量",
+          "type": "select",
+          "options": [
+            "auto",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "key": "outputFormat",
+          "label": "格式",
+          "type": "select",
+          "options": [
+            "png",
+            "jpeg",
+            "webp"
+          ]
+        },
+        {
+          "key": "transparentBackground",
+          "label": "透明背景",
+          "type": "boolean"
+        },
+        {
+          "key": "imageCount",
+          "label": "数量",
+          "type": "select",
+          "options": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ]
+        }
+      ],
+      "features": {
+        "referenceImage": true,
+        "mask": false
+      },
+      "constraints": {
+        "maxReferenceImages": 16,
+        "maxImageCount": 10,
+        "resolutionByRatio": {
+          "1K": [
+            "1:1",
+            "3:2",
+            "2:3",
+            "9:16"
+          ],
+          "2K": [
+            "1:1",
+            "4:3",
+            "3:4",
+            "9:16",
+            "16:9"
+          ],
+          "4K": [
+            "9:16",
+            "16:9"
+          ]
+        }
+      },
+      "payload": {
+        "size": "pixelSizeMap",
+        "pixelSizeMap": {
+          "1:1": {
+            "1K": "1024*1024",
+            "2K": "2048*2048"
+          },
+          "3:2": {
+            "1K": "1536*1024"
+          },
+          "2:3": {
+            "1K": "1024*1536"
+          },
+          "4:3": {
+            "2K": "2048*1536"
+          },
+          "3:4": {
+            "2K": "1536*2048"
+          },
+          "9:16": {
+            "1K": "1008*1792",
+            "2K": "2016*3584",
+            "4K": "2160*3840"
+          },
+          "16:9": {
+            "2K": "2048*1152",
+            "4K": "3840*2160"
+          }
+        },
+        "quality": "quality",
+        "output_format": "outputFormat",
+        "transparent_background": "transparentBackground"
+      }
+    },
+    {
+      "value": "openai/gpt-image-2-6-sunburst",
+      "label": "GPT Image 2.6 Sunburst",
+      "defaults": {
+        "ratio": "1:1",
+        "resolution": "1K",
+        "quality": "auto",
+        "outputFormat": "png",
+        "transparentBackground": false,
+        "imageCount": 1
+      },
+      "controls": [
+        {
+          "key": "ratio",
+          "label": "比例",
+          "type": "select",
+          "options": [
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "9:16",
+            "16:9"
+          ]
+        },
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "select",
+          "options": [
+            "1K",
+            "2K",
+            "4K"
+          ]
+        },
+        {
+          "key": "quality",
+          "label": "质量",
+          "type": "select",
+          "options": [
+            "auto",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        {
+          "key": "outputFormat",
+          "label": "格式",
+          "type": "select",
+          "options": [
+            "png",
+            "jpeg",
+            "webp"
+          ]
+        },
+        {
+          "key": "transparentBackground",
+          "label": "透明背景",
+          "type": "boolean"
+        },
+        {
+          "key": "imageCount",
+          "label": "数量",
+          "type": "select",
+          "options": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10
+          ]
+        }
+      ],
+      "features": {
+        "referenceImage": true,
+        "mask": false
+      },
+      "constraints": {
+        "maxReferenceImages": 16,
+        "maxImageCount": 10,
+        "resolutionByRatio": {
+          "1K": [
+            "1:1",
+            "3:2",
+            "2:3",
+            "9:16"
+          ],
+          "2K": [
+            "1:1",
+            "4:3",
+            "3:4",
+            "9:16",
+            "16:9"
+          ],
+          "4K": [
+            "9:16",
+            "16:9"
+          ]
+        }
+      },
+      "payload": {
+        "size": "pixelSizeMap",
+        "pixelSizeMap": {
+          "1:1": {
+            "1K": "1024*1024",
+            "2K": "2048*2048"
+          },
+          "3:2": {
+            "1K": "1536*1024"
+          },
+          "2:3": {
+            "1K": "1024*1536"
+          },
+          "4:3": {
+            "2K": "2048*1536"
+          },
+          "3:4": {
+            "2K": "1536*2048"
+          },
+          "9:16": {
+            "1K": "1008*1792",
+            "2K": "2016*3584",
+            "4K": "2160*3840"
+          },
+          "16:9": {
+            "2K": "2048*1152",
+            "4K": "3840*2160"
+          }
+        },
+        "quality": "quality",
+        "output_format": "outputFormat",
+        "transparent_background": "transparentBackground"
+      }
+    },
+    {
+      "value": "seedream/seedream-5-5",
+      "label": "Seedream 5.5",
+      "defaults": {
+        "ratio": "1:1",
+        "resolution": "1K",
+        "transparentBackground": false,
+        "imageCount": 1
+      },
+      "controls": [
+        {
+          "key": "ratio",
+          "label": "比例",
+          "type": "select",
+          "options": [
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "2:3",
+            "3:2",
+            "21:9",
+            "9:21"
+          ]
+        },
+        {
+          "key": "resolution",
+          "label": "分辨率",
+          "type": "select",
+          "options": [
+            "1K",
+            "1.5K",
+            "2K"
+          ]
+        },
+        {
+          "key": "transparentBackground",
+          "label": "透明背景",
+          "type": "boolean"
+        }
+      ],
+      "features": {
+        "referenceImage": true,
+        "mask": false
+      },
+      "constraints": {
+        "maxReferenceImages": 10,
+        "maxImageCount": 1,
+        "fixedImageCount": 1
+      },
+      "payload": {
+        "aspect_ratio": "ratio",
+        "resolution": "resolution",
+        "transparent_background": "transparentBackground"
+      }
+    },
+    {
+      "value": "youchuan/midjourney",
+      "label": "Midjourney V8.2",
+      "defaults": {
+        "ratio": "1:1",
+        "highDefinition": false,
+        "imageCount": 4,
+        "referenceImageWeight": 1,
+        "stylize": 100
+      },
+      "controls": [
+        {
+          "key": "ratio",
+          "label": "比例",
+          "type": "select",
+          "options": [
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "2:3",
+            "3:2",
+            "21:9"
+          ]
+        },
+        {
+          "key": "highDefinition",
+          "label": "高清渲染",
+          "type": "boolean"
+        },
+        {
+          "key": "styleReference",
+          "label": "风格参考图"
+        },
+        {
+          "key": "referenceImageWeight",
+          "label": "参考图权重",
+          "type": "number",
+          "min": 0.5,
+          "max": 2,
+          "step": 0.1,
+          "requiresReferenceImage": true
+        },
+        {
+          "key": "stylize",
+          "label": "风格化强度",
+          "type": "number",
+          "min": 0,
+          "max": 1000,
+          "step": 1
+        }
+      ],
+      "features": {
+        "referenceImage": true,
+        "mask": false
+      },
+      "constraints": {
+        "maxReferenceImages": 20,
+        "maxImageCount": 4,
+        "fixedImageCount": 4,
+        "upstreamImageCount": 1,
+        "upstreamModelVersion": "v8.2"
+      },
+      "payload": {
+        "aspect_ratio": "ratio",
+        "hd": "highDefinition",
+        "iw": "referenceImageWeight",
+        "stylize": "stylize"
+      }
+    },
+    {
+      "value": "midjourney-niji-8",
+      "label": "Niji 8",
+      "defaults": {
+        "model": "midjourney-niji-8",
+        "ratio": "1:1",
+        "highDefinition": false,
+        "imageCount": 4,
+        "referenceImageWeight": 1,
+        "stylize": 100,
+        "generationMode": "normal",
+        "renderSpeed": "fast"
+      },
+      "controls": [
+        {
+          "key": "ratio",
+          "label": "比例",
+          "type": "select",
+          "options": [
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "2:3",
+            "3:2",
+            "21:9"
+          ]
+        },
+        {
+          "key": "highDefinition",
+          "label": "高清渲染",
+          "type": "boolean"
+        },
+        {
+          "key": "styleReference",
+          "label": "风格参考图"
+        },
+        {
+          "key": "referenceImageWeight",
+          "label": "参考图权重",
+          "type": "number",
+          "min": 0.5,
+          "max": 3,
+          "step": 0.1,
+          "requiresReferenceImage": true
+        },
+        {
+          "key": "stylize",
+          "label": "风格化强度",
+          "type": "number",
+          "min": 0,
+          "max": 1000,
+          "step": 1
+        }
+      ],
+      "features": {
+        "referenceImage": true,
+        "mask": false
+      },
+      "constraints": {
+        "maxReferenceImages": 20,
+        "maxImageCount": 4,
+        "fixedImageCount": 4,
+        "upstreamImageCount": 1,
+        "upstreamModel": "youchuan/midjourney",
+        "upstreamModelVersion": "niji8"
+      },
+      "payload": {
+        "aspect_ratio": "ratio",
+        "hd": "highDefinition",
+        "iw": "referenceImageWeight",
+        "stylize": "stylize",
+        "mode": "generationMode",
+        "render_speed": "renderSpeed"
+      }
+    }
+  ],
+  "capabilities": [
+    "generate",
+    "edit"
+  ],
+  "badgeColor": "#f973a0",
+  "timeoutSeconds": 1200
+}

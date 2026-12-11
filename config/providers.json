@@ -5,7 +5,7 @@
       "type": "apimart",
       "enabled": true,
       "baseUrl": "https://api.apimart.ai",
-      "apiKey": "sk-your-token",
+      "apiKey": "your-apimart-api-key",
       "defaultModel": "gemini-3-pro-image-preview",
       "models": [
         {
@@ -267,6 +267,289 @@
             "size": "ratio",
             "resolution": "resolution"
           }
+        },
+        {
+          "value": "gpt-image-2.6-flare",
+          "label": "GPT-Image-2.6 Flare",
+          "defaults": {
+            "ratio": "16:9",
+            "resolution": "1K",
+            "quality": "medium",
+            "complexity": "high",
+            "imageCount": 1,
+            "moderation": "low"
+          },
+          "controls": [
+            {
+              "key": "ratio",
+              "label": "比例",
+              "type": "select",
+              "options": [
+                "auto",
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "21:9",
+                "9:21",
+                "2:1",
+                "1:2",
+                "3:1",
+                "1:3"
+              ]
+            },
+            {
+              "key": "resolution",
+              "label": "分辨率",
+              "type": "select",
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            },
+            {
+              "key": "quality",
+              "label": "画质",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "auto"
+              ]
+            },
+            {
+              "key": "complexity",
+              "label": "规划强度",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            {
+              "key": "moderation",
+              "label": "审核强度",
+              "type": "select",
+              "options": [
+                "low",
+                "auto"
+              ]
+            },
+            {
+              "key": "imageCount",
+              "label": "数量",
+              "type": "select",
+              "options": [
+                1,
+                2,
+                3,
+                4
+              ]
+            }
+          ],
+          "constraints": {},
+          "features": {
+            "referenceImage": true,
+            "mask": true
+          },
+          "payload": {
+            "size": "ratio",
+            "resolution": "resolution"
+          }
+        },
+        {
+          "value": "gpt-image-2.6-sunburst",
+          "label": "GPT-Image-2.6 Sunburst",
+          "defaults": {
+            "ratio": "16:9",
+            "resolution": "1K",
+            "quality": "medium",
+            "complexity": "high",
+            "imageCount": 1,
+            "moderation": "low"
+          },
+          "controls": [
+            {
+              "key": "ratio",
+              "label": "比例",
+              "type": "select",
+              "options": [
+                "auto",
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "21:9",
+                "9:21",
+                "2:1",
+                "1:2",
+                "3:1",
+                "1:3"
+              ]
+            },
+            {
+              "key": "resolution",
+              "label": "分辨率",
+              "type": "select",
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            },
+            {
+              "key": "quality",
+              "label": "画质",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "auto"
+              ]
+            },
+            {
+              "key": "complexity",
+              "label": "规划强度",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            {
+              "key": "moderation",
+              "label": "审核强度",
+              "type": "select",
+              "options": [
+                "low",
+                "auto"
+              ]
+            },
+            {
+              "key": "imageCount",
+              "label": "数量",
+              "type": "select",
+              "options": [
+                1,
+                2,
+                3,
+                4
+              ]
+            }
+          ],
+          "constraints": {},
+          "features": {
+            "referenceImage": true,
+            "mask": true
+          },
+          "payload": {
+            "size": "ratio",
+            "resolution": "resolution"
+          }
+        },
+        {
+          "value": "gpt-image-2.6-ext",
+          "label": "GPT-Image-2.6 Ext",
+          "defaults": {
+            "ratio": "16:9",
+            "resolution": "1K",
+            "quality": "medium",
+            "complexity": "high",
+            "imageCount": 1,
+            "version": "flare"
+          },
+          "controls": [
+            {
+              "key": "version",
+              "label": "版本",
+              "type": "select",
+              "options": [
+                "flare",
+                "sunburst"
+              ]
+            },
+            {
+              "key": "ratio",
+              "label": "比例",
+              "type": "select",
+              "options": [
+                "auto",
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "21:9"
+              ]
+            },
+            {
+              "key": "resolution",
+              "label": "分辨率",
+              "type": "select",
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            },
+            {
+              "key": "quality",
+              "label": "画质",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "auto"
+              ]
+            },
+            {
+              "key": "complexity",
+              "label": "规划强度",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high"
+              ]
+            }
+          ],
+          "constraints": {
+            "fixedImageCount": 1
+          },
+          "features": {
+            "referenceImage": true,
+            "mask": false
+          },
+          "payload": {
+            "size": "ratio",
+            "resolution": "resolution"
+          }
         }
       ],
       "capabilities": [
@@ -278,7 +561,8 @@
       "protocol": "images",
       "stream": false,
       "timeoutSeconds": 1200,
-      "badgeColor": "#8ecae6"
+      "badgeColor": "#8ecae6",
+      "requestDefaults": {}
     },
     "openai": {
       "label": "ChatGPT2API",
@@ -365,12 +649,894 @@
       "type": "openai-compatible",
       "enabled": true,
       "baseUrl": "http://127.0.0.1:8317/v1",
-      "apiKey": "sk-your-token",
+      "apiKey": "your-cliproxy-api-key",
       "defaultModel": "gpt-image-2",
       "models": [
         {
           "value": "gpt-image-2",
           "label": "GPT-Image-2",
+          "defaults": {
+            "ratio": "16:9",
+            "resolution": "2K",
+            "quality": "high",
+            "imageCount": 1
+          },
+          "controls": [
+            {
+              "key": "ratio",
+              "label": "比例",
+              "type": "select",
+              "options": [
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "2:1",
+                "1:2",
+                "21:9",
+                "9:21"
+              ]
+            },
+            {
+              "key": "resolution",
+              "label": "分辨率",
+              "type": "select",
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            },
+            {
+              "key": "quality",
+              "label": "画质",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            {
+              "key": "imageCount",
+              "label": "数量",
+              "type": "select",
+              "options": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ]
+            }
+          ],
+          "features": {
+            "referenceImage": true,
+            "mask": true
+          },
+          "payload": {
+            "size": "pixelSizeMap",
+            "resolution": "resolution",
+            "quality": "quality",
+            "count": "n",
+            "pixelSizeMap": {
+              "1:1": {
+                "1K": "1024x1024",
+                "2K": "2048x2048",
+                "4K": "2880x2880"
+              },
+              "3:2": {
+                "1K": "1536x1024",
+                "2K": "2048x1360",
+                "4K": "3504x2336"
+              },
+              "2:3": {
+                "1K": "1024x1536",
+                "2K": "1360x2048",
+                "4K": "2336x3504"
+              },
+              "4:3": {
+                "1K": "1024x768",
+                "2K": "2048x1536",
+                "4K": "3264x2448"
+              },
+              "3:4": {
+                "1K": "768x1024",
+                "2K": "1536x2048",
+                "4K": "2448x3264"
+              },
+              "5:4": {
+                "1K": "1280x1024",
+                "2K": "2560x2048",
+                "4K": "3200x2560"
+              },
+              "4:5": {
+                "1K": "1024x1280",
+                "2K": "2048x2560",
+                "4K": "2560x3200"
+              },
+              "16:9": {
+                "1K": "1536x864",
+                "2K": "2048x1152",
+                "4K": "3840x2160"
+              },
+              "9:16": {
+                "1K": "864x1536",
+                "2K": "1152x2048",
+                "4K": "2160x3840"
+              },
+              "2:1": {
+                "1K": "2048x1024",
+                "2K": "2688x1344",
+                "4K": "3840x1920"
+              },
+              "1:2": {
+                "1K": "1024x2048",
+                "2K": "1344x2688",
+                "4K": "1920x3840"
+              },
+              "21:9": {
+                "1K": "2016x864",
+                "2K": "2688x1152",
+                "4K": "3840x1648"
+              },
+              "9:21": {
+                "1K": "864x2016",
+                "2K": "1152x2688",
+                "4K": "1648x3840"
+              }
+            }
+          },
+          "constraints": {}
+        },
+        {
+          "value": "gpt-image-2.5",
+          "label": "GPT-Image-2.5",
+          "defaults": {
+            "ratio": "16:9",
+            "resolution": "2K",
+            "quality": "high",
+            "imageCount": 1
+          },
+          "controls": [
+            {
+              "key": "ratio",
+              "label": "比例",
+              "type": "select",
+              "options": [
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "2:1",
+                "1:2",
+                "21:9",
+                "9:21"
+              ]
+            },
+            {
+              "key": "resolution",
+              "label": "分辨率",
+              "type": "select",
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            },
+            {
+              "key": "quality",
+              "label": "画质",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            {
+              "key": "imageCount",
+              "label": "数量",
+              "type": "select",
+              "options": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ]
+            }
+          ],
+          "features": {
+            "referenceImage": true,
+            "mask": true
+          },
+          "payload": {
+            "size": "pixelSizeMap",
+            "resolution": "resolution",
+            "quality": "quality",
+            "count": "n",
+            "pixelSizeMap": {
+              "1:1": {
+                "1K": "1024x1024",
+                "2K": "2048x2048",
+                "4K": "2880x2880"
+              },
+              "3:2": {
+                "1K": "1536x1024",
+                "2K": "2048x1360",
+                "4K": "3504x2336"
+              },
+              "2:3": {
+                "1K": "1024x1536",
+                "2K": "1360x2048",
+                "4K": "2336x3504"
+              },
+              "4:3": {
+                "1K": "1024x768",
+                "2K": "2048x1536",
+                "4K": "3264x2448"
+              },
+              "3:4": {
+                "1K": "768x1024",
+                "2K": "1536x2048",
+                "4K": "2448x3264"
+              },
+              "5:4": {
+                "1K": "1280x1024",
+                "2K": "2560x2048",
+                "4K": "3200x2560"
+              },
+              "4:5": {
+                "1K": "1024x1280",
+                "2K": "2048x2560",
+                "4K": "2560x3200"
+              },
+              "16:9": {
+                "1K": "1536x864",
+                "2K": "2048x1152",
+                "4K": "3840x2160"
+              },
+              "9:16": {
+                "1K": "864x1536",
+                "2K": "1152x2048",
+                "4K": "2160x3840"
+              },
+              "2:1": {
+                "1K": "2048x1024",
+                "2K": "2688x1344",
+                "4K": "3840x1920"
+              },
+              "1:2": {
+                "1K": "1024x2048",
+                "2K": "1344x2688",
+                "4K": "1920x3840"
+              },
+              "21:9": {
+                "1K": "2016x864",
+                "2K": "2688x1152",
+                "4K": "3840x1648"
+              },
+              "9:21": {
+                "1K": "864x2016",
+                "2K": "1152x2688",
+                "4K": "1648x3840"
+              }
+            }
+          },
+          "constraints": {}
+        },
+        {
+          "value": "gpt-image-2.5-flare",
+          "label": "GPT-Image-2.5 Flare",
+          "defaults": {
+            "ratio": "16:9",
+            "resolution": "2K",
+            "quality": "high",
+            "imageCount": 1
+          },
+          "controls": [
+            {
+              "key": "ratio",
+              "label": "比例",
+              "type": "select",
+              "options": [
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "2:1",
+                "1:2",
+                "21:9",
+                "9:21"
+              ]
+            },
+            {
+              "key": "resolution",
+              "label": "分辨率",
+              "type": "select",
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            },
+            {
+              "key": "quality",
+              "label": "画质",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            {
+              "key": "imageCount",
+              "label": "数量",
+              "type": "select",
+              "options": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ]
+            }
+          ],
+          "features": {
+            "referenceImage": true,
+            "mask": true
+          },
+          "payload": {
+            "size": "pixelSizeMap",
+            "resolution": "resolution",
+            "quality": "quality",
+            "count": "n",
+            "pixelSizeMap": {
+              "1:1": {
+                "1K": "1024x1024",
+                "2K": "2048x2048",
+                "4K": "2880x2880"
+              },
+              "3:2": {
+                "1K": "1536x1024",
+                "2K": "2048x1360",
+                "4K": "3504x2336"
+              },
+              "2:3": {
+                "1K": "1024x1536",
+                "2K": "1360x2048",
+                "4K": "2336x3504"
+              },
+              "4:3": {
+                "1K": "1024x768",
+                "2K": "2048x1536",
+                "4K": "3264x2448"
+              },
+              "3:4": {
+                "1K": "768x1024",
+                "2K": "1536x2048",
+                "4K": "2448x3264"
+              },
+              "5:4": {
+                "1K": "1280x1024",
+                "2K": "2560x2048",
+                "4K": "3200x2560"
+              },
+              "4:5": {
+                "1K": "1024x1280",
+                "2K": "2048x2560",
+                "4K": "2560x3200"
+              },
+              "16:9": {
+                "1K": "1536x864",
+                "2K": "2048x1152",
+                "4K": "3840x2160"
+              },
+              "9:16": {
+                "1K": "864x1536",
+                "2K": "1152x2048",
+                "4K": "2160x3840"
+              },
+              "2:1": {
+                "1K": "2048x1024",
+                "2K": "2688x1344",
+                "4K": "3840x1920"
+              },
+              "1:2": {
+                "1K": "1024x2048",
+                "2K": "1344x2688",
+                "4K": "1920x3840"
+              },
+              "21:9": {
+                "1K": "2016x864",
+                "2K": "2688x1152",
+                "4K": "3840x1648"
+              },
+              "9:21": {
+                "1K": "864x2016",
+                "2K": "1152x2688",
+                "4K": "1648x3840"
+              }
+            }
+          },
+          "constraints": {}
+        },
+        {
+          "value": "gpt-image-2.5-sunburst",
+          "label": "GPT-Image-2.5 Sunburst",
+          "defaults": {
+            "ratio": "16:9",
+            "resolution": "2K",
+            "quality": "high",
+            "imageCount": 1
+          },
+          "controls": [
+            {
+              "key": "ratio",
+              "label": "比例",
+              "type": "select",
+              "options": [
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "2:1",
+                "1:2",
+                "21:9",
+                "9:21"
+              ]
+            },
+            {
+              "key": "resolution",
+              "label": "分辨率",
+              "type": "select",
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            },
+            {
+              "key": "quality",
+              "label": "画质",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            {
+              "key": "imageCount",
+              "label": "数量",
+              "type": "select",
+              "options": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ]
+            }
+          ],
+          "features": {
+            "referenceImage": true,
+            "mask": true
+          },
+          "payload": {
+            "size": "pixelSizeMap",
+            "resolution": "resolution",
+            "quality": "quality",
+            "count": "n",
+            "pixelSizeMap": {
+              "1:1": {
+                "1K": "1024x1024",
+                "2K": "2048x2048",
+                "4K": "2880x2880"
+              },
+              "3:2": {
+                "1K": "1536x1024",
+                "2K": "2048x1360",
+                "4K": "3504x2336"
+              },
+              "2:3": {
+                "1K": "1024x1536",
+                "2K": "1360x2048",
+                "4K": "2336x3504"
+              },
+              "4:3": {
+                "1K": "1024x768",
+                "2K": "2048x1536",
+                "4K": "3264x2448"
+              },
+              "3:4": {
+                "1K": "768x1024",
+                "2K": "1536x2048",
+                "4K": "2448x3264"
+              },
+              "5:4": {
+                "1K": "1280x1024",
+                "2K": "2560x2048",
+                "4K": "3200x2560"
+              },
+              "4:5": {
+                "1K": "1024x1280",
+                "2K": "2048x2560",
+                "4K": "2560x3200"
+              },
+              "16:9": {
+                "1K": "1536x864",
+                "2K": "2048x1152",
+                "4K": "3840x2160"
+              },
+              "9:16": {
+                "1K": "864x1536",
+                "2K": "1152x2048",
+                "4K": "2160x3840"
+              },
+              "2:1": {
+                "1K": "2048x1024",
+                "2K": "2688x1344",
+                "4K": "3840x1920"
+              },
+              "1:2": {
+                "1K": "1024x2048",
+                "2K": "1344x2688",
+                "4K": "1920x3840"
+              },
+              "21:9": {
+                "1K": "2016x864",
+                "2K": "2688x1152",
+                "4K": "3840x1648"
+              },
+              "9:21": {
+                "1K": "864x2016",
+                "2K": "1152x2688",
+                "4K": "1648x3840"
+              }
+            }
+          },
+          "constraints": {}
+        },
+        {
+          "value": "gpt-image-2.6",
+          "label": "GPT-Image-2.6",
+          "defaults": {
+            "ratio": "16:9",
+            "resolution": "2K",
+            "quality": "high",
+            "imageCount": 1
+          },
+          "controls": [
+            {
+              "key": "ratio",
+              "label": "比例",
+              "type": "select",
+              "options": [
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "2:1",
+                "1:2",
+                "21:9",
+                "9:21"
+              ]
+            },
+            {
+              "key": "resolution",
+              "label": "分辨率",
+              "type": "select",
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            },
+            {
+              "key": "quality",
+              "label": "画质",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            {
+              "key": "imageCount",
+              "label": "数量",
+              "type": "select",
+              "options": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ]
+            }
+          ],
+          "features": {
+            "referenceImage": true,
+            "mask": true
+          },
+          "payload": {
+            "size": "pixelSizeMap",
+            "resolution": "resolution",
+            "quality": "quality",
+            "count": "n",
+            "pixelSizeMap": {
+              "1:1": {
+                "1K": "1024x1024",
+                "2K": "2048x2048",
+                "4K": "2880x2880"
+              },
+              "3:2": {
+                "1K": "1536x1024",
+                "2K": "2048x1360",
+                "4K": "3504x2336"
+              },
+              "2:3": {
+                "1K": "1024x1536",
+                "2K": "1360x2048",
+                "4K": "2336x3504"
+              },
+              "4:3": {
+                "1K": "1024x768",
+                "2K": "2048x1536",
+                "4K": "3264x2448"
+              },
+              "3:4": {
+                "1K": "768x1024",
+                "2K": "1536x2048",
+                "4K": "2448x3264"
+              },
+              "5:4": {
+                "1K": "1280x1024",
+                "2K": "2560x2048",
+                "4K": "3200x2560"
+              },
+              "4:5": {
+                "1K": "1024x1280",
+                "2K": "2048x2560",
+                "4K": "2560x3200"
+              },
+              "16:9": {
+                "1K": "1536x864",
+                "2K": "2048x1152",
+                "4K": "3840x2160"
+              },
+              "9:16": {
+                "1K": "864x1536",
+                "2K": "1152x2048",
+                "4K": "2160x3840"
+              },
+              "2:1": {
+                "1K": "2048x1024",
+                "2K": "2688x1344",
+                "4K": "3840x1920"
+              },
+              "1:2": {
+                "1K": "1024x2048",
+                "2K": "1344x2688",
+                "4K": "1920x3840"
+              },
+              "21:9": {
+                "1K": "2016x864",
+                "2K": "2688x1152",
+                "4K": "3840x1648"
+              },
+              "9:21": {
+                "1K": "864x2016",
+                "2K": "1152x2688",
+                "4K": "1648x3840"
+              }
+            }
+          },
+          "constraints": {}
+        },
+        {
+          "value": "gpt-image-2.6-flare",
+          "label": "GPT-Image-2.6 Flare",
+          "defaults": {
+            "ratio": "16:9",
+            "resolution": "2K",
+            "quality": "high",
+            "imageCount": 1
+          },
+          "controls": [
+            {
+              "key": "ratio",
+              "label": "比例",
+              "type": "select",
+              "options": [
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "2:1",
+                "1:2",
+                "21:9",
+                "9:21"
+              ]
+            },
+            {
+              "key": "resolution",
+              "label": "分辨率",
+              "type": "select",
+              "options": [
+                "1K",
+                "2K",
+                "4K"
+              ]
+            },
+            {
+              "key": "quality",
+              "label": "画质",
+              "type": "select",
+              "options": [
+                "low",
+                "medium",
+                "high"
+              ]
+            },
+            {
+              "key": "imageCount",
+              "label": "数量",
+              "type": "select",
+              "options": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10
+              ]
+            }
+          ],
+          "features": {
+            "referenceImage": true,
+            "mask": true
+          },
+          "payload": {
+            "size": "pixelSizeMap",
+            "resolution": "resolution",
+            "quality": "quality",
+            "count": "n",
+            "pixelSizeMap": {
+              "1:1": {
+                "1K": "1024x1024",
+                "2K": "2048x2048",
+                "4K": "2880x2880"
+              },
+              "3:2": {
+                "1K": "1536x1024",
+                "2K": "2048x1360",
+                "4K": "3504x2336"
+              },
+              "2:3": {
+                "1K": "1024x1536",
+                "2K": "1360x2048",
+                "4K": "2336x3504"
+              },
+              "4:3": {
+                "1K": "1024x768",
+                "2K": "2048x1536",
+                "4K": "3264x2448"
+              },
+              "3:4": {
+                "1K": "768x1024",
+                "2K": "1536x2048",
+                "4K": "2448x3264"
+              },
+              "5:4": {
+                "1K": "1280x1024",
+                "2K": "2560x2048",
+                "4K": "3200x2560"
+              },
+              "4:5": {
+                "1K": "1024x1280",
+                "2K": "2048x2560",
+                "4K": "2560x3200"
+              },
+              "16:9": {
+                "1K": "1536x864",
+                "2K": "2048x1152",
+                "4K": "3840x2160"
+              },
+              "9:16": {
+                "1K": "864x1536",
+                "2K": "1152x2048",
+                "4K": "2160x3840"
+              },
+              "2:1": {
+                "1K": "2048x1024",
+                "2K": "2688x1344",
+                "4K": "3840x1920"
+              },
+              "1:2": {
+                "1K": "1024x2048",
+                "2K": "1344x2688",
+                "4K": "1920x3840"
+              },
+              "21:9": {
+                "1K": "2016x864",
+                "2K": "2688x1152",
+                "4K": "3840x1648"
+              },
+              "9:21": {
+                "1K": "864x2016",
+                "2K": "1152x2688",
+                "4K": "1648x3840"
+              }
+            }
+          },
+          "constraints": {}
+        },
+        {
+          "value": "gpt-image-2.6-sunburst",
+          "label": "GPT-Image-2.6 Sunburst",
           "defaults": {
             "ratio": "16:9",
             "resolution": "2K",
@@ -606,14 +1772,15 @@
       "protocol": "images",
       "stream": false,
       "timeoutSeconds": 1200,
-      "badgeColor": "#8ecae6"
+      "badgeColor": "#8ecae6",
+      "requestDefaults": {}
     },
     "nanobanana2": {
       "label": "Nanobanana2",
       "type": "nanobanana2",
       "enabled": true,
       "baseUrl": "http://127.0.0.1:8045",
-      "apiKey": "sk-your-token",
+      "apiKey": "your-nanobanana2-api-key",
       "defaultModel": "gemini-3.1-flash-image",
       "models": [
         {

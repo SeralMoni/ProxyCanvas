@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { checkGenerationJob, deleteGenerationJob, deleteGenerationJobs, listGenerationJobs, saveToGallery, type GenerationJob } from '../../services/api';
 import { useStore } from '../../store';
 import { useProviders } from '../../hooks/useProviders';
-import { providerLabel } from '../../utils/providers';
+import { providerById, providerLabel } from '../../utils/providers';
 import { ReferenceImageStrip } from '../../components/shared/ReferenceImageStrip';
 
 const statusLabels: Record<string, string> = {
@@ -138,9 +138,11 @@ function isSamePath(galleryImage: any, jobSavedPath: string) {
 
 export function JobsPage() {
     const galleryImages = useStore((state) => state.images);
+    const galleryFullyLoaded = useStore((state) => state.galleryFullyLoaded);
     const addImportedImages = useStore((state) => state.addImportedImages);
     const [syncing, setSyncing] = useState(false);
     const [failedSyncPaths, setFailedSyncPaths] = useState<Set<string>>(new Set());
+    const [checkedFiles, setCheckedFiles] = useState<{ jobId: string; pathsKey: string; existingPaths: Set<string> }>();
 
     const [jobs, setJobs] = useState<GenerationJob[]>([]);
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -159,7 +161,14 @@ export function JobsPage() {
     const pageRef = useRef<HTMLElement>(null);
     const listPanelRef = useRef<HTMLDivElement>(null);
     const detailRef = useRef<HTMLDivElement>(null);
+    const jobsVersion = useRef(0);
     const { providers } = useProviders();
+
+    const jobModelLabel = (job: GenerationJob) => {
+        const modelId = String(job.params?.model || '');
+        const model = providerById(providers, job.provider)?.models.find((item) => item.value === modelId);
+        return model?.label || modelId || '-';
+    };
 
     const hasActiveJobs = useMemo(
         () => jobs.some(isActiveJob),
@@ -167,20 +176,15 @@ export function JobsPage() {
     );
 
     const load = async (options?: { showLoading?: boolean }) => {
+        const version = jobsVersion.current;
         if (options?.showLoading) {
             setLoading(true);
         }
         try {
-            const response = await listGenerationJobs({ limit: 200 });
-            if (response.success) {
+            const response = await listGenerationJobs({ limit: 'all' });
+            if (response.success && version === jobsVersion.current) {
                 const nextJobs = sortJobsByCreatedAt(response.data || []);
                 setJobs((currentJobs) => mergeJobListUpdates(nextJobs, currentJobs));
-                setSelectedId((currentId) => {
-                    if (currentId && nextJobs.some((job) => job.id === currentId)) {
-                        return currentId;
-                    }
-                    return nextJobs[0]?.id || null;
-                });
             }
         } finally {
             if (options?.showLoading) {
@@ -234,37 +238,36 @@ export function JobsPage() {
         }
     }, [pagedJobs, selectedId]);
 
+    const selected = pagedJobs.find((job) => job.id === selectedId) || pagedJobs[0];
+    const selectedJobId = selected?.id;
+    const selectedResults = Array.isArray(selected?.result) ? selected.result : [];
+    const savedPaths = selectedResults.map((image) => image.saved_path).filter(Boolean);
+    const pathsKey = savedPaths.length ? JSON.stringify(savedPaths) : '';
+
     useEffect(() => {
-        if (!selectedId) return;
+        if (!selectedJobId || !pathsKey) return;
         let cancelled = false;
-        checkGenerationJob(selectedId).then((response) => {
+        checkGenerationJob(selectedJobId).then((response) => {
             if (cancelled || !response.success || !response.data) return;
-            setJobs((items) => items.map((job) => (job.id === selectedId ? { ...job, ...response.data } : job)));
+            const existingPaths = new Set((response.data.result || [])
+                .filter((image) => image.file_exists === true)
+                .map((image) => image.saved_path as string));
+            setCheckedFiles({ jobId: selectedJobId, pathsKey, existingPaths });
         }).catch(() => undefined);
         return () => {
             cancelled = true;
         };
-    }, [selectedId]);
-
-    const selected = pagedJobs.find((job) => job.id === selectedId) || pagedJobs[0];
-    const selectedResults = Array.isArray(selected?.result) ? selected.result : [];
+    }, [selectedJobId, pathsKey]);
 
     const missingImages = useMemo(() => {
-        if (!selected || !Array.isArray(selected.result)) return [];
-        
-        // 如果详情尚未加载完成（后端还未返回 file_exists 标记），先不进行计算，防止闪烁
-        const hasLoadedDetail = selected.result.every((img) => img.file_exists !== undefined);
-        if (!hasLoadedDetail) return [];
-
+        if (!galleryFullyLoaded || !selected || checkedFiles?.jobId !== selected.id || checkedFiles.pathsKey !== pathsKey) return [];
         return selected.result.filter((img) => {
             const savedPath = img.saved_path as string | undefined;
-            if (!savedPath) return false;
-            // 只有物理文件存在，且不在画廊里，且之前没有同步失败过的才需要同步
-            if (img.file_exists === false) return false;
+            if (!savedPath || !checkedFiles.existingPaths.has(savedPath)) return false;
             if (failedSyncPaths.has(savedPath)) return false;
             return !galleryImages.some((gImg) => isSamePath(gImg, savedPath));
         });
-    }, [selected, galleryImages, failedSyncPaths]);
+    }, [selected, checkedFiles, pathsKey, galleryFullyLoaded, galleryImages, failedSyncPaths]);
 
     const handleSyncToGallery = async () => {
         if (!selected || missingImages.length === 0) return;
@@ -341,9 +344,11 @@ export function JobsPage() {
             window.alert(response.error?.message || '删除失败');
             return;
         }
+        const index = filtered.findIndex((item) => item.id === job.id);
+        const neighbor = index >= 0 ? filtered[index + 1] || filtered[index - 1] : undefined;
+        jobsVersion.current += 1;
         setJobs((items) => items.filter((item) => item.id !== job.id));
-        setSelectedId((current) => (current === job.id ? null : current));
-        void load();
+        setSelectedId((current) => (current === job.id ? neighbor?.id || null : current));
     };
 
     const handleClearJobs = async () => {
@@ -353,6 +358,7 @@ export function JobsPage() {
             window.alert(response.error?.message || '清空失败');
             return;
         }
+        jobsVersion.current += 1;
         setJobs([]);
         setSelectedId(null);
         setSelectedResultIndex(0);
@@ -470,7 +476,7 @@ export function JobsPage() {
                                             <span className="w-9 text-xs text-[var(--text-muted)]">{job.progress || 0}%</span>
                                         </div>
                                     </td>
-                                    <td className="truncate px-3 py-3 text-[var(--text-secondary)]">{String(job.params?.model || '-')}</td>
+                                    <td className="truncate px-3 py-3 text-[var(--text-secondary)]">{jobModelLabel(job)}</td>
                                     <td className="px-3 py-3 text-[var(--text-secondary)]">
                                         <span className="font-mono text-xs">
                                             {resultCount(job)}/{requestedCount(job)}
@@ -589,7 +595,7 @@ export function JobsPage() {
                             <section className="grid grid-cols-2 gap-2 text-sm">
                                 {[
                                     ['渠道', providerLabel(selected.provider, providers)],
-                                    ['模型', String(selected.params?.model || '-')],
+                                    ['模型', jobModelLabel(selected)],
                                     ['比例', String(selected.params?.size || selected.params?.ratio || '-')],
                                     ['数量', `${resultCount(selected)}/${requestedCount(selected)}`],
                                     ['Provider任务ID', selected.external_task_id || '-'],

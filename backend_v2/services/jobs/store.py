@@ -4,9 +4,10 @@ import json
 import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 VALID_STATUSES = {
     "queued",
@@ -54,6 +55,7 @@ def sanitize_job_params(params: dict[str, Any]) -> dict[str, Any]:
     cleaned = dict(params)
     for key in ("image_urls", "imageUrls", "input_images", "inputImages"):
         cleaned.pop(key, None)
+    cleaned.pop("_provider_context", None)
     return cleaned
 
 
@@ -64,10 +66,15 @@ class JobStore:
         self._lock = threading.RLock()
         self._init_db()
 
-    def connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.path, timeout=30, check_same_thread=False)
         connection.row_factory = sqlite3.Row
-        return connection
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
 
     def _init_db(self) -> None:
         with self._lock, self.connect() as connection:
@@ -206,7 +213,7 @@ class JobStore:
                 return None
             return self._row_to_dict(row, redact_inline_images=redact_inline_images)
 
-    def list_jobs(self, *, status: str | None = None, active: bool = False, limit: int = 100) -> list[dict[str, Any]]:
+    def list_jobs(self, *, status: str | None = None, active: bool = False, limit: int | None = 100) -> list[dict[str, Any]]:
         query = """
             SELECT
                 id, provider, status, prompt, external_task_id, progress, error,
@@ -227,8 +234,10 @@ class JobStore:
         elif status:
             query += " WHERE status = ?"
             params.append(status)
-        query += " ORDER BY created_at DESC, id DESC LIMIT ?"
-        params.append(max(1, min(500, int(limit or 100))))
+        query += " ORDER BY created_at DESC, id DESC"
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(max(1, int(limit)))
         with self._lock, self.connect() as connection:
             rows = connection.execute(query, params).fetchall()
             return [self._row_to_summary(row) for row in rows]
@@ -242,22 +251,20 @@ class JobStore:
         self.finish_job(job_id, "cancelled", error="cancelled by user")
         return self.get_job(job_id)
 
-    def retry_job(self, job_id: str) -> dict[str, Any] | None:
-        job = self.get_job(job_id)
-        if not job:
-            return None
-        timestamp = now_iso()
+    def set_provider_context(self, job_id: str, *, external_task_id: str | None = None, **fields: Any) -> None:
+        """Persist provider state and, when supplied, its task ID in the same write."""
         with self._lock, self.connect() as connection:
+            row = connection.execute("SELECT params_json FROM jobs WHERE id = ?", (job_id,)).fetchone()
+            if not row:
+                return
+            params = json_loads(row["params_json"], {})
+            context = params.get("_provider_context") or {}
+            params["_provider_context"] = {**context, **fields}
             connection.execute(
-                """
-                UPDATE jobs
-                SET status = 'queued', error = '', progress = 0, external_task_id = NULL, finished_at = NULL, updated_at = ?
-                WHERE id = ?
-                """,
-                (timestamp, job_id),
+                """UPDATE jobs SET params_json = ?, updated_at = ?,
+                   external_task_id = COALESCE(?, external_task_id) WHERE id = ?""",
+                (json_dumps(params), now_iso(), external_task_id, job_id),
             )
-            connection.commit()
-        return self.get_job(job_id)
 
     def delete_job(self, job_id: str) -> dict[str, Any] | None:
         job = self.get_job(job_id)
@@ -344,3 +351,35 @@ class JobStore:
         if not row:
             return []
         return _redact_inline_images(json_loads(row["input_images_json"], []))
+
+
+def bound_account_jobs(database_path: str, provider: str, *, terminal_errors: tuple[str, ...] = (),
+                       include_terminal: bool = True) -> dict[str, list[str]]:
+    """Common lookup for account removal and original-credential task recovery."""
+    from pathlib import Path
+    path = Path(database_path)
+    if not path.is_file():
+        return {}
+    connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
+    try:
+        rows = connection.execute(
+            """SELECT id, status, external_task_id, error, params_json FROM jobs
+               WHERE provider = ? AND (
+                   status IN ('queued', 'submitting', 'running', 'saving')
+                   OR (? AND status IN ('failed', 'timeout'))
+               )""",
+            (provider, include_terminal),
+        ).fetchall()
+    finally:
+        connection.close()
+    bound: dict[str, list[str]] = {}
+    for job_id, status, task_id, error, raw in rows:
+        if status in {"failed", "timeout"} and (not task_id or (terminal_errors and str(error or "").startswith(terminal_errors))):
+            continue
+        try:
+            identity = (json.loads(raw).get("_provider_context") or {}).get("credential_id")
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if identity:
+            bound.setdefault(identity, []).append(job_id)
+    return bound

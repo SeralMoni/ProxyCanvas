@@ -11,28 +11,11 @@ import { TransformWrapper, TransformComponent, useControls } from 'react-zoom-pa
 import { colorWithAlpha, normalizeHexColor } from '../../utils/color';
 import { useProviders } from '../../hooks/useProviders';
 import { providerBadgeClass, providerBadgeStyle, providerLabel } from '../../utils/providers';
+import { imageParameterDetails } from '../../utils/providerModelConfig';
 import { ReferenceImageStrip } from '../shared/ReferenceImageStrip';
 import { normalizePromptText } from '../../utils/prompt';
 
 const FALLBACK_TAG_COLOR = '#f43f5e';
-
-function formatSousakuModel(model: string) {
-    const labels: Record<string, string> = {
-        low: 'GPT Image 2.0 Low',
-        medium: 'GPT Image 2.0 Medium',
-        high: 'GPT Image 2.0 High',
-        'gpt-image-2-4k': 'GPT Image 2.0 Medium',
-        'gpt-image-2-high-4k': 'GPT Image 2.0 High',
-        'gpt-image-2-low': 'GPT Image 2.0 Low',
-        'gpt-image-2': 'GPT Image 2.0 Medium',
-        'gpt-image-2-medium': 'GPT Image 2.0 Medium',
-        'gpt-image-2-high': 'GPT Image 2.0 High',
-        'wan-image-2.7-pro': 'WAN Image 2.7 Pro',
-        'mj-image-v7': 'Midjourney V7',
-        'mj-image-niji-7': 'Midjourney Niji 7',
-    };
-    return labels[model] || model;
-}
 
 // Reset button that lives inside TransformWrapper context
 function ResetButton() {
@@ -141,6 +124,7 @@ export function ImageModal({ image: initialImage, onClose, images = [], onNaviga
 
     // Get current image from store to ensure we have latest state (including isFavorite)
     const image = useStore((s) => s.images.find(img => img.id === initialImage.id)) || initialImage;
+    const imageProvider = providers.find((provider) => provider.id === image.apiType);
     const navigationImages = useMemo(() => images.filter((item) => item.status !== 'loading'), [images]);
     const currentIndex = navigationImages.findIndex((item) => item.id === image.id);
     const canNavigate = Boolean(onNavigate && navigationImages.length > 1 && currentIndex >= 0);
@@ -155,6 +139,7 @@ export function ImageModal({ image: initialImage, onClose, images = [], onNaviga
         : naturalSize
             ? `${naturalSize.width}x${naturalSize.height}`
             : undefined;
+    const modelDetails = imageParameterDetails(image.apiType, image.params, imageProvider?.models, actualSize);
     const normalizedPrompt = normalizePromptText(image.prompt || '');
 
     // Build image URL - either use thumbnail URL, or use backend serve API
@@ -462,83 +447,14 @@ export function ImageModal({ image: initialImage, onClose, images = [], onNaviga
                                     {format(new Date(image.createdAt), 'yyyy/M/d HH:mm', { locale: zhCN })}
                                 </span>
                             </div>
-                            {image.params.quality && image.apiType !== 'openai' && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">画质</span>
-                                    <span className="text-[var(--text-primary)]">{
-                                        image.apiType === 'nanobanana2'
-                                            ? ({ standard: '1K', medium: '2K', hd: '4K' }[image.params.quality] || image.params.quality)
-                                            : (image.params.quality.charAt(0).toUpperCase() + image.params.quality.slice(1))
-                                    }</span>
+                            {modelDetails.map((detail) => (
+                                <div key={detail.label} className="flex justify-between gap-3">
+                                    <span className="text-[var(--text-muted)]">{detail.label}</span>
+                                    <span className={detail.badgeClass
+                                        ? `px-2 py-0.5 rounded text-xs ${detail.badgeClass}`
+                                        : 'break-words text-right text-[var(--text-primary)]'}>{detail.value}</span>
                                 </div>
-                            )}
-                            {(image.params.ratio && (image.apiType === 'openai' || image.apiType === 'nanobanana2' || image.apiType === 'apimart' || image.apiType === 'cliproxy' || image.apiType === 'sousaku' || image.apiType === 'hotgen')) && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">比例</span>
-                                    <span className="text-[var(--text-primary)]">{image.params.ratio}</span>
-                                </div>
-                            )}
-                            {actualSize && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">实际尺寸</span>
-                                    <span className="text-[var(--text-primary)]">{actualSize}</span>
-                                </div>
-                            )}
-                            {image.apiType === 'nanobanana2' && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">思考</span>
-                                    <span className={`px-2 py-0.5 rounded text-xs ${(image.params.thinkingLevel || 'Minimal') === 'High'
-                                            ? 'bg-amber-500/20 text-amber-400'
-                                            : 'bg-gray-500/20 text-gray-400'
-                                        }`}>
-                                        {image.params.thinkingLevel || 'Minimal'}
-                                    </span>
-                                </div>
-                            )}
-                            {image.apiType === 'apimart' && image.params.apimartModel && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">模型</span>
-                                    <span className="text-[var(--text-primary)]">{image.params.apimartModel}</span>
-                                </div>
-                            )}
-                            {image.apiType === 'apimart' && image.params.resolution && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">分辨率</span>
-                                    <span className="text-[var(--text-primary)]">{image.params.resolution}</span>
-                                </div>
-                            )}
-                            {image.apiType === 'cliproxy' && image.params.cliproxyModel && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">模型</span>
-                                    <span className="text-[var(--text-primary)]">{image.params.cliproxyModel}</span>
-                                </div>
-                            )}
-                            {image.apiType === 'cliproxy' && image.params.resolution && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">分辨率</span>
-                                    <span className="text-[var(--text-primary)]">{image.params.resolution}</span>
-                                </div>
-                            )}
-                            {(image.apiType === 'sousaku' || image.apiType === 'hotgen') && image.params.sousakuModel && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">模型</span>
-                                    <span className="text-[var(--text-primary)]">{formatSousakuModel(image.params.sousakuModel)}</span>
-                                </div>
-                            )}
-                            {(image.apiType === 'sousaku' || image.apiType === 'hotgen') && image.params.resolution && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">分辨率</span>
-                                    <span className="text-[var(--text-primary)]">{String(image.params.resolution).toUpperCase()}</span>
-                                </div>
-                            )}
-                            {(image.apiType === 'sousaku' || image.apiType === 'hotgen') && image.params.sousakuAutoOptimize !== undefined && (
-                                <div className="flex justify-between">
-                                    <span className="text-[var(--text-muted)]">自动优化</span>
-                                    <span className={`px-2 py-0.5 rounded text-xs ${image.params.sousakuAutoOptimize ? 'bg-emerald-500/20 text-emerald-400' : 'bg-gray-500/20 text-gray-400'}`}>
-                                        {image.params.sousakuAutoOptimize ? '开启' : '关闭'}
-                                    </span>
-                                </div>
-                            )}
+                            ))}
                             <div className="flex items-start justify-between gap-3">
                                 <span className="pt-1 text-[var(--text-muted)]">参考图</span>
                                 <div className="flex max-w-[11.5rem] justify-end">

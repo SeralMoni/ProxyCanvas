@@ -9,6 +9,7 @@ import { isMaskSupported } from '../../types';
 import { MaskEditor } from './MaskEditor';
 import { useProviders } from '../../hooks/useProviders';
 import { generationProviderOptions } from '../../utils/providers';
+import { sanitizeParamsForModel } from '../../utils/modelParams';
 
 type ModelOption = {
     value: string;
@@ -18,27 +19,37 @@ type ModelOption = {
     constraints?: ModelConstraints;
     features?: Record<string, unknown>;
     payload?: Record<string, unknown>;
+    routes?: Record<string, string>;
 };
 
 type ControlOption = string | number | boolean | { value: string | number | boolean; label?: string };
 type ModelControl = {
-    key: keyof GenerateParams;
+    key: keyof GenerateParams | 'styleReference';
     label?: string;
     type?: 'select' | 'boolean' | 'number';
     options?: ControlOption[];
     min?: number;
     max?: number;
     step?: number;
+    requiresReferenceImage?: boolean;
 };
 type ModelConstraints = {
     fixedImageCount?: number;
     resolutionByRatio?: Record<string, string[]>;
+    maxReferenceImages?: number;
+    outputFormatByBackground?: Record<string, string[]>;
 };
 
 const HIDDEN_MODEL_CONTROL_KEYS = new Set(['referenceImage', 'mask']);
 
 const FALLBACK_CLIPROXY_MODELS: ModelOption[] = [
     { value: 'gpt-image-2', label: 'GPT-Image-2' },
+    { value: 'gpt-image-2.5', label: 'GPT-Image-2.5' },
+    { value: 'gpt-image-2.5-flare', label: 'GPT-Image-2.5 Flare' },
+    { value: 'gpt-image-2.5-sunburst', label: 'GPT-Image-2.5 Sunburst' },
+    { value: 'gpt-image-2.6', label: 'GPT-Image-2.6' },
+    { value: 'gpt-image-2.6-flare', label: 'GPT-Image-2.6 Flare' },
+    { value: 'gpt-image-2.6-sunburst', label: 'GPT-Image-2.6 Sunburst' },
     { value: 'gemini-3.1-flash-image', label: 'Gemini 3.1 Flash Image' },
 ];
 
@@ -56,6 +67,24 @@ const FALLBACK_APIMART_MODELS: ModelOption[] = [
     { value: 'gemini-3.1-flash-image-preview', label: 'Gemini 3.1 Flash' },
     { value: 'gpt-image-2', label: 'GPT-Image-2' },
     { value: 'gpt-image-2-official', label: 'GPT-Image-2 Official' },
+    { value: 'gpt-image-2.6-flare', label: 'GPT-Image-2.6 Flare' },
+    { value: 'gpt-image-2.6-sunburst', label: 'GPT-Image-2.6 Sunburst' },
+    { value: 'gpt-image-2.6-ext', label: 'GPT-Image-2.6 Ext' },
+];
+
+const FALLBACK_OIIOII_MODELS: ModelOption[] = [
+    {
+        value: 'gpt-image-2',
+        label: 'GPT Image 2',
+        defaults: { ratio: '1:1', resolution: '2K', imageCount: 1 },
+        controls: [
+            { key: 'ratio', label: '比例', type: 'select', options: ['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16', '21:9'] },
+            { key: 'resolution', label: '分辨率', type: 'select', options: ['2K', '4K'] },
+            { key: 'imageCount', label: '数量', type: 'select', options: [1, 2, 4] },
+        ],
+        features: { referenceImage: true, mask: false },
+        payload: { aspect_ratio: 'ratio', resolution: 'resolution', num: 'n' },
+    },
 ];
 
 const composerControlClass = 'rounded-[var(--radius-control)] border border-[var(--border-subtle)] bg-[var(--option-bg)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none transition-colors hover:bg-[var(--option-bg-hover)] focus:border-[var(--accent-primary)]';
@@ -93,21 +122,6 @@ function optionValue(option: ControlOption) {
 function optionLabel(option: ControlOption) {
     if (typeof option === 'object') return option.label || String(option.value);
     return String(option);
-}
-
-function sanitizeParamsForModel(params: GenerateParams, model: ModelOption | undefined): GenerateParams {
-    if (!model?.controls?.length) return params;
-    let next = params;
-    for (const control of model.controls) {
-        const key = control.key as keyof GenerateParams;
-        if (!control.options?.length || next[key] === undefined) continue;
-        const allowed = new Set(control.options.map((option) => String(optionValue(option))));
-        if (allowed.has(String(next[key]))) continue;
-        const fallback = model.defaults?.[control.key as keyof GenerateParams];
-        if (fallback === undefined || !allowed.has(String(fallback))) continue;
-        next = { ...next, [key]: fallback };
-    }
-    return next;
 }
 
 function parseControlValue(value: string, sample: ControlOption | undefined, control: ModelControl) {
@@ -177,11 +191,15 @@ export function BottomPanel() {
 
     const [showSettings, setShowSettings] = useState(false);
     const [maskEditingImageId, setMaskEditingImageId] = useState<string | null>(null);
-    const [showImagePicker, setShowImagePicker] = useState(false);
+    const [imagePicker, setImagePicker] = useState<'ordinary' | 'style' | null>(null);
+    const showImagePicker = imagePicker !== null;
+    const pickingStyleReference = imagePicker === 'style';
+    const [styleReferenceId, setStyleReferenceId] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [isPromptFocused, setIsPromptFocused] = useState(false);
     const [isDragging, setIsDragging] = useState(false);
-    const [referenceTotal, setReferenceTotal] = useState(0);
+    const referenceTotal = useStore((s) => s.referenceTotal);
+    const referenceHasMore = useStore((s) => s.referenceHasMore);
     const [referenceLoadingMore, setReferenceLoadingMore] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -231,9 +249,7 @@ export function BottomPanel() {
             referenceRecoveryAttemptedRef.current = true;
         }
         referenceLibraryLoadedRef.current = true;
-        loadReferenceImagesFromServer({ reset: true }).then((result) => {
-            setReferenceTotal(result.total);
-        }).catch(() => {
+        loadReferenceImagesFromServer({ reset: true }).catch(() => {
             referenceLibraryLoadedRef.current = false;
         });
     }, [loadReferenceImagesFromServer, selectedRefs, showImagePicker, uploadedImages]);
@@ -251,8 +267,9 @@ export function BottomPanel() {
         if (referenceLoadingMore) return;
         setReferenceLoadingMore(true);
         try {
-            const result = await loadReferenceImagesFromServer();
-            setReferenceTotal(result.total);
+            await loadReferenceImagesFromServer();
+        } catch (error) {
+            setError(error instanceof Error ? error.message : '参考图库加载失败');
         } finally {
             setReferenceLoadingMore(false);
         }
@@ -261,9 +278,7 @@ export function BottomPanel() {
     const handleRemoveReferenceImage = async (img: UploadedImage) => {
         try {
             await removeUploadedImage(img.id);
-            if (img.refId) {
-                setReferenceTotal((total) => Math.max(0, total - 1));
-            }
+            setStyleReferenceId((selected) => selected === img.id ? null : selected);
         } catch (removeError) {
             setError(removeError instanceof Error ? removeError.message : '参考图删除失败');
         }
@@ -327,8 +342,13 @@ export function BottomPanel() {
         }
     };
 
-    const toggleRefSelection = (id: string) => {
-        toggleSelectedReferenceId(id);
+    const selectReference = (img: UploadedImage) => {
+        if (pickingStyleReference) {
+            setStyleReferenceId(img.id);
+            setImagePicker(null);
+        } else {
+            toggleSelectedReferenceId(img.id);
+        }
     };
 
     const handleGenerate = async () => {
@@ -349,9 +369,47 @@ export function BottomPanel() {
             .filter((item): item is ReferenceImageInput => Boolean(item));
 
         const prompt = currentPrompt;
-        const params = sanitizeParamsForModel({ ...generateParams }, selectedModelConfig);
+        const maximum = selectedModelConfig?.constraints?.maxReferenceImages;
+        if (maximum && selectedImages.length > maximum) {
+            setError(`此模型最多支持 ${maximum} 张参考图`);
+            return;
+        }
+        const styleInput = styleReference && compactReferenceInput(styleReference);
+        if (styleInput) imageUrls.push({ ...styleInput, role: 'style' });
+
+        const params = sanitizeParamsForModel({ ...selectedModelConfig?.defaults, ...generateParams,
+            ...(selectedModelConfig?.routes ? { model: selectedModelConfig.value } : {}),
+        }, selectedModelConfig);
+        for (const control of selectedModelControls) {
+            if (control.type !== 'number' || control.key === 'styleReference') continue;
+            if (control.requiresReferenceImage && selectedImages.length === 0) continue;
+            const value = params[control.key];
+            if (value === undefined) continue;
+            const label = control.label || control.key;
+            if (typeof value !== 'number' || !Number.isFinite(value)) {
+                setError(`${label}需要填写有效数字`);
+                return;
+            }
+            const { min, max } = control;
+            if (min !== undefined && max !== undefined && (value < min || value > max)) {
+                setError(`${label}应在 ${min}–${max} 之间`);
+                return;
+            }
+            if (min !== undefined && value < min) {
+                setError(`${label}至少为 ${min}`);
+                return;
+            }
+            if (max !== undefined && value > max) {
+                setError(`${label}最多为 ${max}`);
+                return;
+            }
+            if (control.step === 1 && !Number.isInteger(value)) {
+                setError(`${label}需要填写整数`);
+                return;
+            }
+        }
         const fixedImageCount = Number(selectedModelConfig?.constraints?.fixedImageCount || 0);
-        const imageCount = fixedImageCount || Number(generateParams.imageCount || selectedModelConfig?.defaults?.imageCount || 1);
+        const imageCount = fixedImageCount || Number(params.imageCount || selectedModelConfig?.defaults?.imageCount || 1);
         if (fixedImageCount) {
             params.imageCount = fixedImageCount;
         }
@@ -388,7 +446,7 @@ export function BottomPanel() {
         addImagesLocal(placeholders);
 
         // Collect mask data for selected images
-        const firstMaskedId = selectedRefs.find(id => maskData[id]);
+        const firstMaskedId = maskSupported ? selectedRefs.find(id => maskData[id]) : undefined;
         const activeMaskData = firstMaskedId ? maskData[firstMaskedId] : undefined;
         const activeMaskFeather = firstMaskedId ? (maskFeather[firstMaskedId] ?? 0) : undefined;
 
@@ -474,6 +532,7 @@ export function BottomPanel() {
         if (selectedApi === 'cliproxy') return cliproxyModelOptions;
         if (selectedApi === 'sousaku') return sousakuModelOptions;
         if (selectedApi === 'hotgen') return hotgenModelOptions;
+        if (selectedApi === 'oiioii') return providerModelOptions(providers, 'oiioii', FALLBACK_OIIOII_MODELS);
         if (selectedApi === 'nanobanana2') return nanobanana2ModelOptions;
         if (selectedApi === 'apimart') return apimartModelOptions;
         return providerModelOptions(providers, selectedApi, [{
@@ -489,23 +548,35 @@ export function BottomPanel() {
         }]);
     }, [apimartModelOptions, cliproxyModelOptions, hotgenModelOptions, nanobanana2ModelOptions, openaiModelOptions, providers, selectedApi, selectedProvider, sousakuModelOptions]);
     const selectedModelKey = modelParamKey(selectedApi);
-    const selectedModelValue = String(
+    const requestedModelValue = String(
         selectedModelByApi[selectedApi] ||
         generateParams[selectedModelKey] ||
         providerDefaultModel(providers, selectedApi, modelOptionsForSelectedApi[0]?.value || '') ||
         modelOptionsForSelectedApi[0]?.value ||
         '',
     );
-    const selectedModelConfig = modelOptionsForSelectedApi.find((model) => model.value === selectedModelValue) || modelOptionsForSelectedApi[0];
+    const selectedModelConfig = modelOptionsForSelectedApi.find((model) => model.value === requestedModelValue)
+        || modelOptionsForSelectedApi.find((model) => model.value === selectedProvider?.defaultModel)
+        || modelOptionsForSelectedApi[0];
+    const selectedModelValue = selectedModelConfig?.value || '';
+    const activeModelParams = sanitizeParamsForModel(generateParams, selectedModelConfig);
     const selectedModelControls = (selectedModelConfig?.controls || []).filter(
         (control) => !HIDDEN_MODEL_CONTROL_KEYS.has(String(control.key)),
     );
+    const styleReference = selectedModelControls.some((control) => control.key === 'styleReference')
+        ? uploadedImages.find((img) => img.id === styleReferenceId && isReferenceReady(img))
+        : undefined;
 
     const handleModelChange = (nextModelValue: string) => {
         setSelectedModel(nextModelValue);
     };
 
     const isControlOptionDisabled = (control: ModelControl, value: string) => {
+        if (control.key === 'outputFormat') {
+            const background = String(activeModelParams.background || selectedModelConfig?.defaults?.background || '');
+            const formats = selectedModelConfig?.constraints?.outputFormatByBackground?.[background];
+            if (formats && !formats.includes(value)) return true;
+        }
         const resolutionByRatio = selectedModelConfig?.constraints?.resolutionByRatio;
         if (!resolutionByRatio) return false;
         if (control.key === 'resolution') {
@@ -522,8 +593,13 @@ export function BottomPanel() {
     };
 
     const handleControlChange = (control: ModelControl, rawValue: string, sample?: ControlOption) => {
+        if (control.key === 'styleReference') return;
         const nextValue = parseControlValue(rawValue, sample, control);
         const updates: Partial<GenerateParams> = { [control.key]: nextValue };
+        if (control.key === 'background') {
+            const formats = selectedModelConfig?.constraints?.outputFormatByBackground?.[rawValue];
+            if (formats?.length) updates.outputFormat = formats[0];
+        }
         const resolutionByRatio = selectedModelConfig?.constraints?.resolutionByRatio;
         if (control.key === 'ratio' && resolutionByRatio) {
             const currentResolution = String(generateParams.resolution || selectedModelConfig?.defaults?.resolution || '');
@@ -537,10 +613,44 @@ export function BottomPanel() {
 
     const renderControl = (control: ModelControl) => {
         const label = control.label || String(control.key);
+        if (control.key === 'styleReference') {
+            const pickerLabel = styleReference ? `更换${label}` : `添加${label}`;
+            return (
+                <div key={control.key} className="flex items-center gap-2">
+                    <span className="text-xs text-[var(--text-muted)]">{label}:</span>
+                    <div className="relative flex">
+                        <button
+                            type="button"
+                            title={pickerLabel}
+                            aria-label={pickerLabel}
+                            onClick={() => setImagePicker('style')}
+                            className={styleReference
+                                ? 'size-8 cursor-pointer overflow-hidden rounded-[var(--radius-control)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]'
+                                : `${composerControlClass} inline-flex h-8 cursor-pointer items-center justify-center hover:border-[var(--accent-primary)]`}
+                        >
+                            {styleReference
+                                ? <img src={styleReference.preview} alt={label} className="size-full object-cover" />
+                                : <Plus className="size-4" />}
+                        </button>
+                        {styleReference && (
+                            <button
+                                type="button"
+                                title={`移除${label}`}
+                                aria-label={`移除${label}`}
+                                onClick={() => setStyleReferenceId(null)}
+                                className="absolute -right-1 -top-1 flex size-4 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--option-bg)] text-[var(--text-primary)] hover:bg-[var(--option-bg-hover)]"
+                            >
+                                <X className="size-3" />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            );
+        }
         const fixedImageCount = Number(selectedModelConfig?.constraints?.fixedImageCount || 0);
         const controlValue = control.key === 'imageCount' && fixedImageCount
             ? fixedImageCount
-            : generateParams[control.key] ?? selectedModelConfig?.defaults?.[control.key] ?? '';
+            : activeModelParams[control.key] ?? selectedModelConfig?.defaults?.[control.key] ?? '';
         if (control.type === 'boolean') {
             return (
                 <div key={String(control.key)} className="flex items-center gap-2">
@@ -557,6 +667,7 @@ export function BottomPanel() {
             );
         }
         if (control.type === 'number') {
+            const key = control.key;
             return (
                 <label key={String(control.key)} className="flex items-center gap-2">
                     <span className="text-xs text-[var(--text-muted)]">{label}:</span>
@@ -565,8 +676,13 @@ export function BottomPanel() {
                         min={control.min}
                         max={control.max}
                         step={control.step || 1}
+                        disabled={control.requiresReferenceImage && selectedRefs.length === 0}
                         value={String(controlValue)}
-                        onChange={(e) => handleControlChange(control, e.target.value)}
+                        onChange={(e) => {
+                            const value = e.target.valueAsNumber;
+                            const next = Number.isFinite(value) ? value : selectedModelConfig?.defaults?.[key];
+                            setGenerateParams({ [key]: next });
+                        }}
                         className={`${composerControlClass} w-20`}
                     />
                 </label>
@@ -692,7 +808,7 @@ export function BottomPanel() {
                 <div className="flex items-center gap-2 p-2 rounded-2xl glass shadow-2xl border border-[var(--border-subtle)]">
                     {/* Image picker button */}
                     <button
-                        onClick={() => setShowImagePicker(true)}
+                        onClick={() => setImagePicker('ordinary')}
                         className={`relative p-2.5 rounded-xl transition-colors ${selectedCount > 0
                             ? 'bg-[var(--composer-tool-bg-active)] text-[var(--composer-tool-icon-active)]'
                             : 'bg-[var(--composer-tool-bg)] text-[var(--composer-tool-icon)] hover:bg-[var(--composer-tool-bg-hover)] hover:text-[var(--composer-tool-icon-hover)]'
@@ -771,7 +887,7 @@ export function BottomPanel() {
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
                         className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
-                        onClick={() => setShowImagePicker(false)}
+                        onClick={() => setImagePicker(null)}
                     >
                         <motion.div
                             initial={{ scale: 0.9, opacity: 0 }}
@@ -781,62 +897,69 @@ export function BottomPanel() {
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div className="flex items-center justify-between mb-4">
-                                <h3 className="text-lg font-semibold text-[var(--text-primary)]">选择参考图</h3>
+                                <h3 className="text-lg font-semibold text-[var(--text-primary)]">{pickingStyleReference ? '风格参考图' : '选择参考图'}</h3>
                                 <button
-                                    onClick={() => setShowImagePicker(false)}
+                                    onClick={() => setImagePicker(null)}
                                     className="p-1 rounded-lg hover:bg-[var(--bg-card-hover)] text-[var(--text-secondary)]"
                                 >
                                     <X className="w-5 h-5" />
                                 </button>
                             </div>
 
-                            {/* Upload area */}
-                            <input
-                                ref={fileInputRef}
-                                type="file"
-                                accept="image/*"
-                                multiple
-                                className="hidden"
-                                onChange={(e) => handleFileUpload(e.target.files)}
-                            />
-                            <button
-                                onClick={() => fileInputRef.current?.click()}
-                                disabled={uploadingCount > 0}
-                                onDragOver={handleDragOver}
-                                onDragLeave={handleDragLeave}
-                                onDrop={handleDrop}
-                                className={`w-full p-6 mb-4 rounded-xl border-2 border-dashed transition-colors flex flex-col items-center gap-2 disabled:opacity-50 ${isDragging
-                                    ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
-                                    : 'border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)]'
-                                    }`}
-                            >
-                                {uploadingCount > 0 ? (
-                                    <>
-                                        <Loader2 className="w-8 h-8 animate-spin" />
-                                        <span className="text-sm">正在上传 {uploadingCount} 张图片...</span>
-                                    </>
-                                ) : (
-                                    <>
-                                        <Plus className="w-8 h-8" />
-                                        <span className="text-sm">点击或拖拽上传图片（支持 URL 链接）</span>
-                                    </>
-                                )}
-                            </button>
+                            {!pickingStyleReference && (
+                                <>
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept="image/*"
+                                    multiple
+                                    className="hidden"
+                                    onChange={(e) => {
+                                        void handleFileUpload(e.currentTarget.files);
+                                        e.currentTarget.value = '';
+                                    }}
+                                />
+                                <button
+                                    onClick={() => fileInputRef.current?.click()}
+                                    disabled={uploadingCount > 0}
+                                    onDragOver={handleDragOver}
+                                    onDragLeave={handleDragLeave}
+                                    onDrop={handleDrop}
+                                    className={`w-full p-6 mb-4 rounded-xl border-2 border-dashed transition-colors flex flex-col items-center gap-2 disabled:opacity-50 ${isDragging
+                                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 text-[var(--accent-primary)]'
+                                        : 'border-[var(--border-subtle)] hover:border-[var(--accent-primary)] text-[var(--text-secondary)] hover:text-[var(--accent-primary)]'
+                                        }`}
+                                >
+                                    {uploadingCount > 0 ? (
+                                        <>
+                                            <Loader2 className="w-8 h-8 animate-spin" />
+                                            <span className="text-sm">正在上传 {uploadingCount} 张图片...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Plus className="w-8 h-8" />
+                                            <span className="text-sm">点击或拖拽上传图片（支持 URL 链接）</span>
+                                        </>
+                                    )}
+                                </button>
+                                </>
+                            )}
 
                             {/* Uploaded images grid */}
                             {uploadedImages.length > 0 ? (
                                 <div className="max-h-64 overflow-y-auto pr-1">
                                     <div className="grid grid-cols-4 gap-2">
                                         {uploadedImages.map((img) => {
-                                            const isReady = isReferenceReady(img);
+                                            const isReady = isReferenceReady(img) && (!pickingStyleReference || Boolean(img.refId));
                                             const isUploading = img.status === 'uploading';
+                                            const isSelected = pickingStyleReference ? img.id === styleReferenceId : selectedRefs.includes(img.id);
                                             return (
                                             <div
                                                 key={img.id}
-                                                onClick={() => isReady && toggleRefSelection(img.id)}
+                                                onClick={() => isReady && selectReference(img)}
                                                 className={`relative aspect-square rounded-lg overflow-hidden border-2 transition-all ${!isReady
                                                     ? 'border-yellow-500/50 opacity-50'
-                                                    : selectedRefs.includes(img.id)
+                                                    : isSelected
                                                         ? 'border-[var(--accent-primary)] ring-2 ring-[var(--accent-primary)]/50'
                                                         : 'border-transparent hover:border-[var(--text-muted)]'
                                                     } ${isReady ? 'cursor-pointer' : 'cursor-not-allowed'}`}
@@ -844,6 +967,8 @@ export function BottomPanel() {
                                                 <img
                                                     src={img.preview}
                                                     alt="Uploaded"
+                                                    loading="lazy"
+                                                    decoding="async"
                                                     className="w-full h-full object-cover"
                                                 />
                                                 {!isReady && (
@@ -861,13 +986,13 @@ export function BottomPanel() {
                                                         )}
                                                     </div>
                                                 )}
-                                                {isReady && selectedRefs.includes(img.id) && (
+                                                {isReady && isSelected && (
                                                     <div className="absolute top-1 right-1 p-0.5 rounded-full bg-[var(--accent-primary)]">
                                                         <Check className="w-3 h-3 text-white" />
                                                     </div>
                                                 )}
                                                 {/* Mask edit button — only when mask is supported */}
-                                                {maskSupported && isReady && (
+                                                {!pickingStyleReference && maskSupported && isReady && (
                                                     <button
                                                         onClick={(e) => {
                                                             e.stopPropagation();
@@ -890,7 +1015,7 @@ export function BottomPanel() {
                                                     </button>
                                                 )}
                                                 {/* Delete button */}
-                                                <button
+                                                {!pickingStyleReference && <button
                                                     onClick={(e) => {
                                                         e.stopPropagation();
                                                         void handleRemoveReferenceImage(img);
@@ -899,11 +1024,11 @@ export function BottomPanel() {
                                                     title={img.refId ? '从参考图库删除' : '移除参考图'}
                                                 >
                                                     <X className="w-3 h-3" />
-                                                </button>
+                                                </button>}
                                             </div>
                                         );})}
                                     </div>
-                                    {uploadedImages.filter((img) => img.refId).length < referenceTotal && (
+                                    {referenceHasMore && (
                                         <button
                                             type="button"
                                             onClick={handleLoadMoreReferences}
@@ -921,26 +1046,27 @@ export function BottomPanel() {
                                 </p>
                             )}
 
-                            {/* Footer */}
-                            <div className="flex items-center justify-between mt-4 pt-4 border-t border-[var(--border-subtle)]">
-                                <span className="text-sm text-[var(--text-secondary)]">
-                                    已选择 {selectedRefs.length} 张
-                                </span>
-                                <div className="flex gap-2">
-                                    <button
-                                        onClick={clearSelectedReferenceIds}
-                                        className="px-3 py-1.5 rounded-lg text-sm bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:bg-[var(--bg-card-hover)]"
-                                    >
-                                        清除选择
-                                    </button>
-                                    <button
-                                        onClick={() => setShowImagePicker(false)}
-                                        className="px-3 py-1.5 rounded-lg text-sm bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-secondary)]"
-                                    >
-                                        确定
-                                    </button>
+                            {!pickingStyleReference && (
+                                <div className="flex items-center justify-between mt-4 pt-4 border-t border-[var(--border-subtle)]">
+                                    <span className="text-sm text-[var(--text-secondary)]">
+                                        已选择 {selectedRefs.length} 张
+                                    </span>
+                                    <div className="flex gap-2">
+                                        <button
+                                            onClick={clearSelectedReferenceIds}
+                                            className="px-3 py-1.5 rounded-lg text-sm bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:bg-[var(--bg-card-hover)]"
+                                        >
+                                            清除选择
+                                        </button>
+                                        <button
+                                            onClick={() => setImagePicker(null)}
+                                            className="px-3 py-1.5 rounded-lg text-sm bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-secondary)]"
+                                        >
+                                            确定
+                                        </button>
+                                    </div>
                                 </div>
-                            </div>
+                            )}
                         </motion.div>
                     </motion.div>
                 )}

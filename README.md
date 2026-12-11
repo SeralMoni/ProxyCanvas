@@ -1,6 +1,6 @@
 # ProxyCanvas
 
-ProxyCanvas 是一个本地优先的 AI 图片生成工作台。它把 APIMart、ChatGPT2API、CLIProxyAPI、Nanobanana2、Sousaku、LumaLabs 以及 OpenAI-compatible 自定义 API 接入同一个 Web 界面，用于提交生成任务、管理参考图、保存结果、整理本地图廊和查看账号/任务状态。
+ProxyCanvas 是一个本地优先的 AI 图片生成工作台。它把 APIMart、ChatGPT2API、CLIProxyAPI、Nanobanana2、Sousaku、LumaLabs、Lovart、WaveSpeed、Weavy、Kavilo、OiiOii 以及 OpenAI-compatible 自定义 API 接入同一个 Web 界面，用于提交生成任务、管理参考图、保存结果、整理本地图廊和查看账号/任务状态。
 
 项目由 Python Flask 后端和 Vite + React 前端组成。任务记录、图廊元数据、缩略图缓存和生成图片默认保存在本机，适合长期维护个人图片生成工作流。
 
@@ -82,12 +82,16 @@ Windows 用户也可以在安装依赖后运行 `start.bat`。脚本会启动 Pr
 
 常用设置可以直接在前端设置页修改，包括 provider、Base URL、API Key、模型列表、代理、保存目录、缩略图和任务并发等参数。设置会写入本地配置文件。
 
+Lovart 从「运行中心 → 账号池」发起 OAuth 授权。WaveSpeed 的 API Key 也在账号池添加。Weavy 刷新账号需要在本机配置 `api_key`，或设置 `WEAVY_FIREBASE_API_KEY` 环境变量。
+
 主要配置文件位于 `config/`，也可以手动编辑：
 
 - `config/app_settings.json`：端口、保存目录、代理、缩略图、图廊偏好、任务并发等运行设置。
 - `config/providers.json`：provider 列表、Base URL、API Key、模型列表、前端参数控件和能力描述。
 - `config/sousaku_config.json`：Sousaku token、账号轮换和 credit 估算配置。
 - `config/lumalabs_config.json`：LumaLabs 会话配置，可从 `config/lumalabs_config.example.json` 复制后填写。
+
+Lovart、WaveSpeed 的预设分别保存在 `config/provider_presets/` 下。真实 API Key、Token 和 OAuth 凭据仅填写到本机，提交配置前保留无凭据的示例值。
 
 常用 provider 配置示例：
 

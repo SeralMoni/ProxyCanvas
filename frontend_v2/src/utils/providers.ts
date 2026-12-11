@@ -4,13 +4,18 @@ import type { ApiType } from '../store';
 
 export type ProviderId = ImageItem['apiType'] | ApiType | string;
 
-export const BUILTIN_API_ORDER = ['openai', 'cliproxy', 'sousaku', 'hotgen', 'nanobanana2', 'apimart'];
+export const BUILTIN_API_ORDER = ['openai', 'cliproxy', 'sousaku', 'hotgen', 'weavy', 'kavilo', 'oiioii', 'nanobanana2', 'apimart', 'wavespeed'];
 
 export const FALLBACK_PROVIDER_LABELS: Record<string, string> = {
     openai: 'ChatGPT2API',
     cliproxy: 'CLIProxy',
     sousaku: 'Sousaku',
     hotgen: 'Hotgen',
+    weavy: 'Weavy',
+    kavilo: 'Kavilo',
+    oiioii: 'OiiOii',
+    wavespeed: 'WaveSpeed',
+    lovart: 'Lovart',
     nanobanana2: 'Nanobanana2',
     apimart: 'APIMart',
     other: 'Other',
@@ -23,6 +28,10 @@ const FALLBACK_BADGE_CLASS: Record<string, string> = {
     cliproxy: 'bg-red-500/20 text-red-400',
     sousaku: 'bg-cyan-500/20 text-cyan-400',
     hotgen: 'bg-orange-500/20 text-orange-300',
+    weavy: 'bg-pink-500/20 text-pink-300',
+    kavilo: 'bg-violet-500/20 text-violet-300',
+    oiioii: 'bg-teal-500/20 text-teal-300',
+    wavespeed: 'bg-indigo-500/20 text-indigo-300',
     apimart: 'bg-blue-500/20 text-blue-400',
 };
 
@@ -81,7 +90,7 @@ export function generationProviderOptions(providers: RuntimeProvider[]) {
 export function importProviderOptions(providers: RuntimeProvider[]) {
     return [
         { value: 'other' as ImageItem['apiType'], label: FALLBACK_PROVIDER_LABELS.other },
-        ...BUILTIN_API_ORDER.map((id) => ({
+        ...Array.from(new Set([...BUILTIN_API_ORDER, ...providers.map((provider) => provider.id)])).map((id) => ({
             value: id as ImageItem['apiType'],
             label: providerLabel(id, providers),
         })),

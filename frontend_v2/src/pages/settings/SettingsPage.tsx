@@ -33,6 +33,7 @@ import {
     saveRuntimeProvider,
 } from '../../services/api';
 import type { BackendSettings, RuntimeProvider, SettingValue, StorageUsage } from '../../services/api';
+import { buildModelConfig, createModelDraft, parseModelConfigJson, EXPOSURE_LABELS, EXPOSURE_REQUEST_FIELDS, type ModelDraft, type ModelExposureKey, type ExposureFieldDraft } from '../../utils/providerModelConfig';
 import {
     DEFAULT_GALLERY_SELECTION_BOX_COLOR,
     DEFAULT_GALLERY_SELECTION_COLOR,
@@ -83,79 +84,6 @@ const OPENAI_PROTOCOL_OPTIONS = [
     { value: 'chat-completions', label: 'Chat Completions' },
     { value: 'responses', label: 'Responses' },
 ];
-
-type ModelExposureKey = 'ratio' | 'resolution' | 'quality' | 'imageCount';
-
-type ExposureOption = string | number | boolean | { value: string | number | boolean; label?: string };
-
-type ExposureFieldDraft = {
-    enabled: boolean;
-    key: ModelExposureKey;
-    label: string;
-    requestField: string;
-    type: 'select' | 'boolean';
-    optionsText: string;
-    defaultValue: string;
-};
-
-type ModelDraft = {
-    label: string;
-    controls: Record<ModelExposureKey, ExposureFieldDraft>;
-};
-
-type RuntimeModelControl = NonNullable<RuntimeProvider['models'][number]['controls']>[number];
-
-const EXPOSURE_ORDER: ModelExposureKey[] = ['ratio', 'resolution', 'quality', 'imageCount'];
-const EXPOSURE_REQUEST_FIELDS: Record<ModelExposureKey, string> = {
-    ratio: 'size',
-    resolution: 'resolution',
-    quality: 'quality',
-    imageCount: 'n',
-};
-const EXPOSURE_LABELS: Record<ModelExposureKey, string> = {
-    ratio: '比例 / 尺寸',
-    resolution: '分辨率',
-    quality: '质量',
-    imageCount: '数量',
-};
-const EXPOSURE_DEFAULTS: Record<ModelExposureKey, ExposureFieldDraft> = {
-    ratio: {
-        enabled: true,
-        key: 'ratio',
-        label: '比例 / 尺寸',
-        requestField: 'size',
-        type: 'select',
-        optionsText: '16:9; 9:16; 1:1; 4:3; 3:4; 1080x1920; 1920x1080',
-        defaultValue: '16:9',
-    },
-    resolution: {
-        enabled: true,
-        key: 'resolution',
-        label: '分辨率',
-        requestField: 'resolution',
-        type: 'select',
-        optionsText: '1K; 2K; 4K',
-        defaultValue: '2K',
-    },
-    quality: {
-        enabled: true,
-        key: 'quality',
-        label: '质量',
-        requestField: 'quality',
-        type: 'select',
-        optionsText: 'low|Low; medium|Medium; high|High',
-        defaultValue: 'high',
-    },
-    imageCount: {
-        enabled: true,
-        key: 'imageCount',
-        label: '数量',
-        requestField: 'n',
-        type: 'select',
-        optionsText: '1; 2; 3; 4',
-        defaultValue: '1',
-    },
-};
 
 function sourceText(source?: string) {
     return source || 'config.py';
@@ -360,16 +288,22 @@ function ModelExposureEditor({
     draft,
     onChange,
     onRemove,
+    showRoutes = false,
+    showHelp = true,
 }: {
     modelId: string;
     draft: ModelDraft;
     onChange: (next: ModelDraft) => void;
     onRemove: () => void;
+    showRoutes?: boolean;
+    showHelp?: boolean;
 }) {
     const [open, setOpen] = useState(false);
+    const [advancedOpen, setAdvancedOpen] = useState(false);
     const updateControl = useCallback((key: ModelExposureKey, patch: Partial<ExposureFieldDraft>) => {
         onChange({
             ...draft,
+            advancedJson: undefined,
             controls: {
                 ...draft.controls,
                 [key]: {
@@ -411,14 +345,29 @@ function ModelExposureEditor({
                         <span className="mb-1 block text-xs text-[var(--text-muted)]">模型显示名</span>
                         <input
                             value={draft.label}
-                            onChange={(event) => onChange({ ...draft, label: event.target.value })}
+                            onChange={(event) => onChange({ ...draft, advancedJson: undefined, label: event.target.value })}
                             placeholder={modelId}
                             className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
                         />
                     </label>
 
+                    {showRoutes && (
+                        <div className="mb-4 grid gap-3 xl:grid-cols-2">
+                            {(['generate', 'edit'] as const).map((route) => (
+                                <label key={route} className="block">
+                                    <span className="mb-1 block text-xs text-[var(--text-muted)]">{route === 'generate' ? '文生图接口' : '编辑接口'}</span>
+                                    <input value={draft.original?.routes?.[route] || ''}
+                                        onChange={(event) => onChange({ ...draft, advancedJson: undefined, original: {
+                                            ...draft.original, value: modelId,
+                                            routes: { ...draft.original?.routes, [route]: event.target.value },
+                                        } })}
+                                        className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-2 font-mono text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]" />
+                                </label>
+                            ))}
+                        </div>
+                    )}
                     <div className="overflow-hidden rounded-lg border border-[var(--border-subtle)]">
-                        {EXPOSURE_ORDER.map((key) => {
+                        {Object.keys(draft.controls).map((key) => {
                             const control = draft.controls[key];
                             const isSelect = control.type === 'select';
                             return (
@@ -433,7 +382,7 @@ function ModelExposureEditor({
                                             onChange={(event) => updateControl(key, { enabled: event.target.checked })}
                                             className="h-4 w-4 accent-[var(--accent-primary)]"
                                         />
-                                        <span>{EXPOSURE_LABELS[key]}</span>
+                                        <span>{control.label || EXPOSURE_LABELS[key] || key}</span>
                                     </label>
                                     {isSelect ? (
                                         <>
@@ -467,20 +416,45 @@ function ModelExposureEditor({
                                                 />
                                             </label>
                                         </>
-                                    ) : (
-                                        <div className="xl:col-span-3">
-                                            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-muted)]">
-                                                勾选后底部面板允许使用这个能力。
-                                            </div>
-                                        </div>
-                                    )}
+                                    ) : <>
+                                        <label className="block">
+                                            <span className="mb-1 block text-xs text-[var(--text-muted)]">默认</span>
+                                            <input type={control.type === 'boolean' ? 'checkbox' : 'number'}
+                                                checked={control.type === 'boolean' ? control.defaultValue === 'true' : undefined}
+                                                value={control.type === 'boolean' ? undefined : control.defaultValue}
+                                                disabled={!control.enabled}
+                                                onChange={(event) => updateControl(key, { defaultValue: control.type === 'boolean' ? String(event.target.checked) : event.target.value })}
+                                                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-2 text-sm text-[var(--text-primary)]" />
+                                        </label>
+                                        <label className="block xl:col-span-2">
+                                            <span className="mb-1 block text-xs text-[var(--text-muted)]">字段</span>
+                                            <input value={control.requestField} disabled={!control.enabled}
+                                                onChange={(event) => updateControl(key, { requestField: event.target.value })}
+                                                className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 py-2 font-mono text-sm text-[var(--text-primary)]" />
+                                        </label>
+                                    </>}
                                 </div>
                             );
                         })}
                     </div>
-                    <div className="mt-3 text-xs text-[var(--text-muted)]">
+                    {showHelp && <div className="mt-3 text-xs text-[var(--text-muted)]">
                         候选值支持逗号、分号或换行；`value|显示名` 可以把发送值和界面显示分开。
-                    </div>
+                    </div>}
+                    {showRoutes && <div className="mt-3">
+                        <button type="button" onClick={() => setAdvancedOpen((value) => !value)}
+                            className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]">高级配置</button>
+                        {advancedOpen && <textarea rows={12} spellCheck={false}
+                            value={draft.advancedJson ?? JSON.stringify(buildModelConfig(modelId, draft), null, 2)}
+                            onChange={(event) => {
+                                const advancedJson = event.target.value;
+                                try {
+                                    onChange({ ...createModelDraft(modelId, parseModelConfigJson(advancedJson, modelId)), advancedJson });
+                                } catch {
+                                    onChange({ ...draft, advancedJson });
+                                }
+                            }}
+                            className="mt-2 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 font-mono text-xs text-[var(--text-primary)]" />}
+                    </div>}
                 </div>
             )}
         </div>
@@ -865,116 +839,6 @@ function modelListFromText(text: string) {
         .filter(Boolean);
 }
 
-function parseExposureOptions(text: string): ExposureOption[] {
-    return text
-        .split(/[;,\n]+/)
-        .map((item) => item.trim())
-        .filter(Boolean)
-        .map((item) => {
-            const separatorIndex = item.indexOf('|');
-            if (separatorIndex > 0) {
-                const value = item.slice(0, separatorIndex).trim();
-                const label = item.slice(separatorIndex + 1).trim();
-                if (value) {
-                    return label ? { value, label } : value;
-                }
-            }
-            return item;
-        });
-}
-
-function exposureOptionsToText(options: ExposureOption[] | undefined) {
-    if (!Array.isArray(options)) return '';
-    return options
-        .map((option) => {
-            if (typeof option === 'object' && option) {
-                return option.label ? `${String(option.value)}|${option.label}` : String(option.value);
-            }
-            return String(option);
-        })
-        .join('; ');
-}
-
-function createExposureDraft(key: ModelExposureKey): ExposureFieldDraft {
-    const preset = EXPOSURE_DEFAULTS[key];
-    return { ...preset };
-}
-
-function createModelDraft(modelValue: string, model?: RuntimeProvider['models'][number]): ModelDraft {
-    const payload = model?.payload && typeof model.payload === 'object' ? model.payload : {};
-    const controlsByKey = new Map((model?.controls || []).map((control) => [String(control.key), control]));
-    const isExistingModel = Boolean(model);
-    const draft: ModelDraft = {
-        label: model?.label || modelValue,
-        controls: {
-            ratio: { ...createExposureDraft('ratio'), enabled: !isExistingModel },
-            resolution: { ...createExposureDraft('resolution'), enabled: !isExistingModel },
-            quality: { ...createExposureDraft('quality'), enabled: !isExistingModel },
-            imageCount: { ...createExposureDraft('imageCount'), enabled: !isExistingModel },
-        },
-    };
-
-    for (const key of EXPOSURE_ORDER) {
-        const control = controlsByKey.get(key);
-        if (control) {
-            const mappedField = Object.entries(payload).find(([, sourceKey]) => String(sourceKey) === key)?.[0];
-            draft.controls[key] = {
-                ...draft.controls[key],
-                enabled: true,
-                label: control.label || EXPOSURE_LABELS[key],
-                type: control.type === 'boolean' ? 'boolean' : 'select',
-                optionsText: exposureOptionsToText(control.options as ExposureOption[] | undefined) || draft.controls[key].optionsText,
-                defaultValue: String(model?.defaults?.[key] ?? draft.controls[key].defaultValue ?? ''),
-                requestField: key === 'imageCount' && mappedField === 'count'
-                    ? 'n'
-                    : mappedField || EXPOSURE_REQUEST_FIELDS[key],
-            };
-        }
-    }
-
-    return draft;
-}
-
-function buildModelConfig(modelValue: string, draft?: ModelDraft) {
-    const controls: RuntimeModelControl[] = [];
-    const defaults: Record<string, unknown> = {};
-    const features: Record<string, unknown> = { referenceImage: true, mask: false };
-    const payload: Record<string, unknown> = {};
-    const source = draft || createModelDraft(modelValue);
-
-    for (const key of EXPOSURE_ORDER) {
-        const control = source.controls[key];
-        if (!control?.enabled) continue;
-
-        const requestField = control.requestField.trim() || EXPOSURE_REQUEST_FIELDS[key];
-        const label = control.label.trim() || EXPOSURE_LABELS[key];
-        const nextControl: Record<string, unknown> = {
-            key,
-            label,
-            type: control.type,
-        };
-        if (control.type === 'select') {
-            nextControl.options = parseExposureOptions(control.optionsText);
-            if (control.defaultValue.trim()) {
-                defaults[key] = control.defaultValue.trim();
-            }
-        }
-        controls.push(nextControl as RuntimeModelControl);
-        if (requestField) {
-            payload[requestField] = key;
-        }
-    }
-
-    return {
-        value: modelValue,
-        label: source.label.trim() || modelValue,
-        defaults,
-        controls,
-        features,
-        payload,
-    };
-}
-
 function CustomProviderForm({ onReload }: { onReload: () => Promise<void> }) {
     const navigate = useNavigate();
     const [adding, setAdding] = useState(false);
@@ -1152,12 +1016,14 @@ function CustomProviderForm({ onReload }: { onReload: () => Promise<void> }) {
 }
 
 function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; onReload: () => Promise<void> }) {
-    const isSousaku = provider.type === 'sousaku' || provider.type === 'hotgen';
+    const isWaveSpeed = provider.type === 'wavespeed';
+    const isManagedProvider = provider.type === 'sousaku' || provider.type === 'hotgen' || provider.type === 'weavy' || provider.type === 'kavilo' || provider.type === 'oiioii' || provider.accountAuth === 'oauth';
     const isOpenAICompatible = provider.type === 'openai-compatible';
     const isBuiltIn = Boolean(provider.builtin);
     const canEditIdentity = !isBuiltIn;
-    const canEditConnection = !isSousaku;
-    const canEditCustomSchema = !isBuiltIn && !isSousaku;
+    const canEditConnection = !isManagedProvider;
+    const canEditCredentials = canEditConnection && !provider.accountsManaged;
+    const canEditCustomSchema = isWaveSpeed || (!isBuiltIn && !isManagedProvider);
     const canDelete = !provider.builtin;
     const navigate = useNavigate();
     const [label, setLabel] = useState(provider.label);
@@ -1165,10 +1031,13 @@ function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; on
     const [protocol, setProtocol] = useState(provider.protocol || 'images');
     const [baseUrl, setBaseUrl] = useState(provider.baseUrl);
     const [apiKey, setApiKey] = useState(provider.apiKey || '');
+    const [perAccountLimit, setPerAccountLimit] = useState(provider.perAccountLimit || provider.perKeyLimit || 1);
     const [modelsText, setModelsText] = useState((provider.models || []).map((model) => model.value).join('\n'));
     const [badgeColor, setBadgeColor] = useState(provider.badgeColor || CUSTOM_PROVIDER_BADGE_COLOR);
     const [stream, setStream] = useState(Boolean(provider.stream));
     const [notes, setNotes] = useState(provider.notes || '');
+    const [contentFilter, setContentFilter] = useState(provider.requestDefaults?.enable_content_filter === true);
+    const [saveError, setSaveError] = useState('');
     const [saving, setSaving] = useState(false);
     const [deleting, setDeleting] = useState(false);
     const [modelDrafts, setModelDrafts] = useState<Record<string, ModelDraft>>({});
@@ -1180,10 +1049,12 @@ function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; on
         setProtocol(provider.protocol || 'images');
         setBaseUrl(provider.baseUrl);
         setApiKey(provider.apiKey || '');
+        setPerAccountLimit(provider.perAccountLimit || provider.perKeyLimit || 1);
         setModelsText((provider.models || []).map((model) => model.value).join('\n'));
         setBadgeColor(provider.badgeColor || CUSTOM_PROVIDER_BADGE_COLOR);
         setStream(Boolean(provider.stream));
         setNotes(provider.notes || '');
+        setContentFilter(provider.requestDefaults?.enable_content_filter === true);
         setModelDrafts(Object.fromEntries(
             (provider.models || []).map((model) => [
                 model.value,
@@ -1215,15 +1086,23 @@ function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; on
 
     const handleSave = useCallback(async () => {
         if (saving) return;
+        setSaveError('');
         setSaving(true);
         try {
             const models = modelIds.map((modelId) => buildModelConfig(modelId, modelDrafts[modelId] || createModelDraft(modelId)));
+            if (!Array.isArray(models) || !models.length || models.some((model) => !model || typeof model.value !== 'string' || !model.value.trim())) {
+                throw new Error('模型配置必须是包含有效 value 的非空数组');
+            }
+            if (new Set(models.map((model) => model.value)).size !== models.length) throw new Error('模型 ID 不能重复');
+            if (isWaveSpeed && models.some((model) => !model.routes?.generate || !model.routes?.edit)) {
+                throw new Error('每个 WaveSpeed 模型都需要 routes.generate 和 routes.edit');
+            }
             await saveRuntimeProvider(provider.id, {
                 enabled,
                 ...(canEditIdentity ? { label: label.trim() || provider.label } : {}),
                 ...(canEditConnection ? {
                     baseUrl: baseUrl.trim(),
-                    apiKey: apiKey.trim(),
+                    ...(canEditCredentials ? { apiKey: apiKey.trim() } : {}),
                 } : {}),
                 ...(canEditCustomSchema ? {
                     ...(isOpenAICompatible ? { protocol } : {}),
@@ -1231,14 +1110,18 @@ function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; on
                     models,
                     ...(isOpenAICompatible ? { stream } : {}),
                 } : {}),
+                ...(provider.accountsManaged && provider.perAccountLimit != null ? { perAccountLimit } : {}),
+                ...(isWaveSpeed ? { requestDefaults: { ...provider.requestDefaults, enable_content_filter: contentFilter } } : {}),
                 notes: notes.trim(),
             });
             notifyProvidersUpdated();
             await onReload();
+        } catch (error) {
+            setSaveError(error instanceof Error ? error.message : '保存失败');
         } finally {
             setSaving(false);
         }
-    }, [apiKey, badgeColor, baseUrl, canEditConnection, canEditCustomSchema, canEditIdentity, enabled, isOpenAICompatible, label, modelDrafts, modelIds, notes, onReload, protocol, provider.id, provider.label, provider.type, saving, stream]);
+    }, [apiKey, perAccountLimit, badgeColor, baseUrl, canEditConnection, canEditCredentials, canEditCustomSchema, canEditIdentity, enabled, isOpenAICompatible, isWaveSpeed, contentFilter, label, modelDrafts, modelIds, notes, onReload, protocol, provider.id, provider.label, provider.type, provider.requestDefaults, provider.accountsManaged, provider.perAccountLimit, saving, stream]);
 
     const handleDelete = useCallback(async () => {
         if (!canDelete || deleting) return;
@@ -1318,7 +1201,7 @@ function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; on
                             </select>
                         </label>
                     )}
-                    {!isSousaku && (
+                    {!isManagedProvider && (
                         <>
                             <label className="block xl:col-span-2">
                                 <FieldLabel>Base URL</FieldLabel>
@@ -1328,15 +1211,13 @@ function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; on
                                     className={fieldClassName(false, 'font-mono')}
                                 />
                             </label>
-                            <label className="block">
-                                <FieldLabel>API Key</FieldLabel>
-                                <input
-                                    value={apiKey}
-                                    onChange={(event) => setApiKey(event.target.value)}
-                                    placeholder="未配置"
-                                    className={fieldClassName(false, 'font-mono')}
-                                />
-                            </label>
+                            {canEditCredentials && (
+                                <label className="block">
+                                    <FieldLabel>API Key</FieldLabel>
+                                    <input value={apiKey} onChange={(event) => setApiKey(event.target.value)}
+                                        placeholder="未配置" className={fieldClassName(false, 'font-mono')} />
+                                </label>
+                            )}
                             <label className="block xl:col-span-2">
                                 <FieldLabel locked={!canEditCustomSchema}>添加模型</FieldLabel>
                                 <textarea
@@ -1367,15 +1248,29 @@ function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; on
                             <Toggle checked={stream} onChange={setStream} label="使用流式响应" />
                         </div>
                     )}
+                    {provider.accountsManaged && provider.perAccountLimit != null && (
+                        <label className="block">
+                            <FieldLabel>每个账号并发数</FieldLabel>
+                            <input type="number" min={1} max={100} value={perAccountLimit}
+                                onChange={(event) => setPerAccountLimit(Math.max(1, Math.min(100, Number(event.target.value) || 1)))}
+                                className={fieldClassName(false)} />
+                        </label>
+                    )}
                     <div className="xl:col-span-2">
                         <Toggle checked={enabled} onChange={setEnabled} label="启用 Provider" />
                     </div>
+                    {isWaveSpeed && (
+                        <div className="xl:col-span-2">
+                            <Toggle checked={contentFilter} onChange={setContentFilter} label="启用内容过滤" />
+                        </div>
+                    )}
                 </div>
-                {isOpenAICompatible && canEditCustomSchema && modelIds.length > 0 && (
+                {saveError && <div role="alert" className="mt-4 text-sm text-red-400">{saveError}</div>}
+                {(isOpenAICompatible || isWaveSpeed) && canEditCustomSchema && modelIds.length > 0 && (
                     <div className="mt-5 space-y-4">
                         <div>
                             <div className="text-sm font-medium text-[var(--text-primary)]">模型列表</div>
-                            <div className="text-xs text-[var(--text-muted)]">点击模型展开，配置要显示的控件和请求字段。默认模型会自动取列表第一项。</div>
+                            {!isWaveSpeed && <div className="text-xs text-[var(--text-muted)]">点击模型展开，配置要显示的控件和请求字段。默认模型会自动取列表第一项。</div>}
                         </div>
                         <div className="space-y-4">
                             {modelIds.map((modelId) => (
@@ -1383,6 +1278,8 @@ function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; on
                                     key={modelId}
                                     modelId={modelId}
                                     draft={modelDrafts[modelId] || createModelDraft(modelId)}
+                                    showRoutes={isWaveSpeed}
+                                    showHelp={!isWaveSpeed}
                                     onChange={(next) => setModelDrafts((current) => ({ ...current, [modelId]: next }))}
                                     onRemove={() => setModelsText((value) => modelListFromText(value).filter((item) => item !== modelId).join('\n'))}
                                 />

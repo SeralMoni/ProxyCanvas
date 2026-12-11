@@ -67,11 +67,19 @@ def build_signin_url(config: AppConfig, share_code: str | None = None) -> str:
 
 
 class BrowserSession:
-    def __init__(self, config: AppConfig, run_name: str, keep_open: bool | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        run_name: str,
+        keep_open: bool | None = None,
+        *,
+        private_mode: bool = True,
+    ) -> None:
         self.config = config
         self.run_name = run_name
         self.profile_dir = make_run_profile_dir(config.resolve(config.browser.profile_root), run_name)
         self.keep_open = keep_open if keep_open is not None else config.browser.keep_open
+        self.private_mode = private_mode
         self._playwright = None
         self.browser: Browser | None = None
         self.context: BrowserContext | None = None
@@ -91,7 +99,6 @@ class BrowserSession:
         private_flag = "--inprivate" if self.config.browser.channel == "msedge" else "--incognito"
         args = [
             browser_exe,
-            private_flag,
             f"--remote-debugging-port={port}",
             f"--user-data-dir={self.profile_dir}",
             "--no-first-run",
@@ -106,6 +113,8 @@ class BrowserSession:
             "--window-position=0,0",
             "about:blank",
         ]
+        if self.private_mode:
+            args.insert(1, private_flag)
         if sys.platform == "win32":
             self.process = subprocess.Popen(
                 args,
@@ -160,8 +169,9 @@ class BrowserSession:
         finally:
             self.close(remove_profile=closed_by_user)
 
-    def close(self, *, remove_profile: bool = False) -> None:
-        if not remove_profile:
+    def close(self, *, remove_profile: bool = False, close_browser: bool | None = None) -> None:
+        should_close_browser = remove_profile if close_browser is None else close_browser
+        if not should_close_browser:
             if self._playwright:
                 try:
                     self._playwright.stop()

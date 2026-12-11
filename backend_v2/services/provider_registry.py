@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import threading
+from contextlib import nullcontext
 import re
 import time
+import json
+import sqlite3
+from pathlib import Path
 from typing import Any, Callable
 
 import config
@@ -10,7 +14,7 @@ import config
 
 ProviderChangeListener = Callable[[], None]
 
-_BUILTIN_ORDER = ["openai", "cliproxy", "sousaku", "hotgen", "nanobanana2", "apimart"]
+_BUILTIN_ORDER = ["openai", "cliproxy", "sousaku", "hotgen", "weavy", "kavilo", "oiioii", "nanobanana2", "apimart", "wavespeed", "lovart"]
 _LISTENERS: list[ProviderChangeListener] = []
 _LOCK = threading.RLock()
 
@@ -38,7 +42,11 @@ def reload_runtime_config() -> None:
 
 def _provider_source(provider_id: str) -> str:
     raw = config.read_providers_settings().get("providers", {})
-    return "config/providers.json" if isinstance(raw, dict) and provider_id in raw else "config.py"
+    if isinstance(raw, dict) and provider_id in raw:
+        return "config/providers.json"
+    if provider_id in config.PROVIDER_PRESETS:
+        return f"config/provider_presets/{provider_id}.json"
+    return "config.py"
 
 
 def _sort_key(item: tuple[str, dict[str, Any]]) -> tuple[int, str]:
@@ -66,6 +74,7 @@ def list_providers(*, include_disabled: bool = True) -> list[dict[str, Any]]:
 
 def provider_summary(provider_id: str, provider: dict[str, Any] | None = None) -> dict[str, Any]:
     provider = provider or get_provider(provider_id) or {}
+    account_managed = provider.get("type") in {"sousaku", "hotgen", "weavy", "kavilo", "oiioii", "wavespeed", "lovart"}
     return {
         "id": provider_id,
         "label": provider.get("label", provider_id),
@@ -74,7 +83,13 @@ def provider_summary(provider_id: str, provider: dict[str, Any] | None = None) -
         "enabled": provider.get("enabled", True),
         "source": _provider_source(provider_id),
         "baseUrl": provider.get("baseUrl", ""),
-        "apiKey": provider.get("apiKey", ""),
+        "apiKey": "" if account_managed else provider.get("apiKey", ""),
+        "apiKeys": [] if account_managed else provider.get("apiKeys", []),
+        "perKeyLimit": provider.get("perKeyLimit", 1),
+        "accountsManaged": account_managed,
+        "accountAuth": provider.get("accountAuth", ""),
+        "uploadConcurrency": provider.get("uploadConcurrency", 4),
+        "balanceCacheSeconds": provider.get("balanceCacheSeconds", 60),
         "defaultModel": provider.get("defaultModel", ""),
         "models": provider.get("models", []),
         "capabilities": provider.get("capabilities", []),
@@ -82,7 +97,11 @@ def provider_summary(provider_id: str, provider: dict[str, Any] | None = None) -
         "configPath": provider.get("configPath", ""),
         "stream": provider.get("stream", False),
         "timeoutSeconds": provider.get("timeoutSeconds"),
+        "accountCreditCapacity": provider.get("accountCreditCapacity"),
+        "perAccountLimit": provider.get("perAccountLimit"),
+        "creditCosts": provider.get("creditCosts"),
         "badgeColor": provider.get("badgeColor", ""),
+        "requestDefaults": provider.get("requestDefaults", {}),
         "builtin": provider_id in config.DEFAULT_PROVIDERS_SETTINGS["providers"],
     }
 
@@ -98,60 +117,119 @@ def is_enabled(provider_id: str) -> bool:
 
 
 def update_provider(provider_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-    provider_id = str(provider_id or "").strip()
-    if not provider_id:
-        raise KeyError("Provider not found")
+    with _LOCK:
+        provider_id = str(provider_id or "").strip()
+        if not provider_id:
+            raise KeyError("Provider not found")
 
-    current = provider_settings()
-    providers = current.setdefault("providers", {})
-    if provider_id not in providers:
-        raise KeyError("Provider not found")
+        current = provider_settings()
+        providers = current.setdefault("providers", {})
+        if provider_id not in providers:
+            raise KeyError("Provider not found")
 
-    provider = dict(providers[provider_id])
-    next_models = payload.get("models") if isinstance(payload.get("models"), list) else None
-    next_default_model = str(payload.get("defaultModel") or "").strip()
-    if not next_default_model:
-        current_default_model = str(provider.get("defaultModel") or "").strip()
-        if isinstance(next_models, list) and next_models:
-            first_model = _first_model_value(next_models)
-            next_model_values = {
-                str(item.get("value") or "").strip()
-                for item in next_models
-                if isinstance(item, dict)
-            }
-            if not current_default_model or (current_default_model and current_default_model not in next_model_values):
-                next_default_model = first_model or current_default_model
-        else:
-            next_default_model = current_default_model
-    allowed_keys = {
-        "label",
-        "type",
-        "protocol",
-        "enabled",
-        "baseUrl",
-        "apiKey",
-        "defaultModel",
-        "models",
-        "capabilities",
-        "configPath",
-        "notes",
-        "stream",
-        "timeoutSeconds",
-        "badgeColor",
-        "endpointPath",
-        "responseFormat",
-        "imageAction",
-    }
-    for key in allowed_keys:
-        if key in payload:
-            provider[key] = payload[key]
-    if next_default_model:
-        provider["defaultModel"] = next_default_model
+        original = dict(providers[provider_id])
+        provider = dict(original)
+        next_models = payload.get("models") if isinstance(payload.get("models"), list) else None
+        next_default_model = str(payload.get("defaultModel") or "").strip()
+        if not next_default_model:
+            current_default_model = str(provider.get("defaultModel") or "").strip()
+            if isinstance(next_models, list) and next_models:
+                first_model = _first_model_value(next_models)
+                next_model_values = {
+                    str(item.get("value") or "").strip()
+                    for item in next_models
+                    if isinstance(item, dict)
+                }
+                if not current_default_model or (current_default_model and current_default_model not in next_model_values):
+                    next_default_model = first_model or current_default_model
+            else:
+                next_default_model = current_default_model
+        allowed_keys = {
+            "label",
+            "type",
+            "protocol",
+            "enabled",
+            "baseUrl",
+            "apiKey",
+            "apiKeys",
+            "perKeyLimit",
+            "uploadConcurrency",
+            "balanceCacheSeconds",
+            "defaultModel",
+            "models",
+            "capabilities",
+            "configPath",
+            "notes",
+            "stream",
+            "timeoutSeconds",
+            "accountCreditCapacity",
+            "perAccountLimit",
+            "creditCosts",
+            "badgeColor",
+            "endpointPath",
+            "responseFormat",
+            "imageAction",
+            "requestDefaults",
+        }
+        for key in allowed_keys:
+            if key in payload:
+                provider[key] = payload[key]
+        if next_default_model:
+            provider["defaultModel"] = next_default_model
 
-    providers[provider_id] = provider
-    config.write_providers_settings(current)
-    reload_runtime_config()
-    return provider_summary(provider_id)
+        guard = nullcontext()
+        if original.get("type") in {"wavespeed", "lovart"} and any(key in payload for key in ("apiKey", "apiKeys")):
+            raise ValueError("请在账号池管理账号凭据")
+        if original.get("type") == "lovart" and any(
+            key in payload and payload[key] != original.get(key) for key in ("type", "protocol", "baseUrl", "configPath")
+        ):
+            raise ValueError("Lovart 连接由官方 MCP 配置管理")
+        if original.get("type") == "wavespeed":
+            from services.wavespeed_accounts import WAVESPEED_ACCOUNT_SERVICE
+            guard = WAVESPEED_ACCOUNT_SERVICE.guard_provider_update(provider_id, original, provider)
+        with guard:
+            providers[provider_id] = provider
+            config.write_providers_settings(current)
+            reload_runtime_config()
+        return provider_summary(provider_id)
+
+
+def migrate_account_credentials(provider_id: str) -> None:
+    """Import the old inline credentials and snapshots before removing inline values."""
+    from services.account_store import ApiKeyAccountStore, credential_id
+    with _LOCK:
+        provider = get_provider(provider_id) or {}
+        path = Path(provider.get("configPath") or f"config/{provider_id}_accounts.json")
+        if not path.is_absolute():
+            path = Path(config.PROJECT_ROOT) / path
+        store = ApiKeyAccountStore(path)
+        legacy = provider.get("apiKeys") or [provider.get("apiKey")]
+        keys = list(dict.fromkeys(key.strip() for key in legacy if isinstance(key, str) and key.strip()))
+        if not keys:
+            return
+        states = {}
+        database = Path(config.JOBS_DB_PATH)
+        if database.is_file():
+            db = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=10)
+            try:
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_key_state'").fetchone():
+                    for identity, raw in db.execute("SELECT credential_id,state_json FROM provider_key_state WHERE provider=? AND base_url=?", (provider_id, str(provider.get("baseUrl") or "").rstrip("/"))):
+                        states[identity] = json.loads(raw)
+            finally:
+                db.close()
+        store.import_legacy(keys, str(provider.get("baseUrl") or ""), states)
+        if not {credential_id(key) for key in keys}.issubset({credential_id(key) for key in store.keys()}):
+            raise ValueError("账号迁移校验失败，原配置已保留")
+        raw = config.read_providers_settings()
+        entry = (raw.get("providers") or {}).get(provider_id)
+        if isinstance(entry, dict):
+            entry.pop("apiKey", None)
+            entry.pop("apiKeys", None)
+            entry["configPath"] = provider.get("configPath") or f"config/{provider_id}_accounts.json"
+            if "perKeyLimit" in entry:
+                entry.setdefault("perAccountLimit", entry.pop("perKeyLimit"))
+            config.write_json(config.PROVIDERS_SETTINGS_PATH, raw)
+            config.apply_runtime_config()
 
 
 def create_provider(payload: dict[str, Any]) -> dict[str, Any]:
@@ -175,6 +253,8 @@ def create_provider(payload: dict[str, Any]) -> dict[str, Any]:
         "enabled": bool(payload.get("enabled", True)),
         "baseUrl": str(payload.get("baseUrl") or ""),
         "apiKey": str(payload.get("apiKey") or ""),
+        "apiKeys": payload.get("apiKeys") if isinstance(payload.get("apiKeys"), list) else [],
+        "perKeyLimit": max(1, int(payload.get("perKeyLimit") or 1)),
         "defaultModel": default_model,
         "models": models if models else [{
             "value": default_model,
@@ -192,6 +272,7 @@ def create_provider(payload: dict[str, Any]) -> dict[str, Any]:
         "stream": bool(payload.get("stream", False)),
         "timeoutSeconds": int(payload.get("timeoutSeconds") or 1200),
         "badgeColor": str(payload.get("badgeColor") or "#8ecae6"),
+        "requestDefaults": payload.get("requestDefaults") if isinstance(payload.get("requestDefaults"), dict) else {},
     }
     providers[provider_id] = provider
     config.write_providers_settings(current)
@@ -238,16 +319,28 @@ def delete_provider(provider_id: str) -> None:
 
 
 def build_job_adapters(*, app: Any, endpoints: dict[str, Any], logger=None) -> dict[str, Any]:
-    from services.jobs.providers import APIMartAdapter, FlaskEndpointAdapter, HotgenAdapter, OpenAICompatibleImageAdapter, OpenAITaskAdapter, SousakuAdapter
+    from services.jobs.providers import APIMartAdapter, FlaskEndpointAdapter, HotgenAdapter, KaviloAdapter, LovartAdapter, OiiOiiAdapter, OpenAICompatibleImageAdapter, OpenAITaskAdapter, SousakuAdapter, WeavyAdapter, WaveSpeedAdapter
 
     adapters: dict[str, Any] = {}
     for provider in list_providers(include_disabled=False):
         provider_id = provider["id"]
         provider_type = provider.get("type")
-        if provider_type == "sousaku":
+        if provider_type == "wavespeed":
+            migrate_account_credentials(provider_id)
+            provider = provider_summary(provider_id)
+            adapters[provider_id] = WaveSpeedAdapter(provider_id, provider, logger=logger)
+        elif provider_type == "lovart":
+            adapters[provider_id] = LovartAdapter(provider_id, provider, logger=logger)
+        elif provider_type == "sousaku":
             adapters[provider_id] = SousakuAdapter(logger=logger)
         elif provider_type == "hotgen":
             adapters[provider_id] = HotgenAdapter(logger=logger)
+        elif provider_type == "weavy":
+            adapters[provider_id] = WeavyAdapter(provider, logger=logger)
+        elif provider_type == "kavilo":
+            adapters[provider_id] = KaviloAdapter(provider, logger=logger)
+        elif provider_type == "oiioii":
+            adapters[provider_id] = OiiOiiAdapter(provider, logger=logger)
         elif provider_type == "openai-compatible" and provider_id not in {"openai", "cliproxy"}:
             adapters[provider_id] = OpenAICompatibleImageAdapter(provider_id, provider)
         elif provider_id == "cliproxy":

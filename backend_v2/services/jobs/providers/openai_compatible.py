@@ -15,7 +15,7 @@ import requests
 from PIL import Image
 
 import config
-from services.image_files import storage_base
+from services.image_files import storage_base, save_generated_image
 from services.jobs.providers.base import ProviderAdapter, ProviderError
 from services.jobs.store import JobStore
 from services.reference_inputs import load_reference_image
@@ -194,14 +194,8 @@ class OpenAICompatibleImageAdapter(ProviderAdapter):
         prefix = _safe_filename_prefix(self.config.get("label") or self.name)
         filename = f"{prefix}_{time.strftime('%Y%m%d_%H%M%S')}_{index:02d}_{secrets.token_hex(2)}.png"
         path = root_dir / filename
-        path.write_bytes(image_bytes)
-
-        width = height = None
-        try:
-            with Image.open(io.BytesIO(image_bytes)) as image:
-                width, height = image.size
-        except Exception:
-            pass
+        saved = save_generated_image(image_bytes, filename=filename, root=root_dir)
+        width, height = saved["width"], saved["height"]
 
         return {
             "provider": self.name,
