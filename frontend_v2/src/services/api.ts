@@ -269,6 +269,7 @@ export async function updateProviderAccount(accountId: string, updates: { disabl
 
 export async function deleteProviderAccount(accountId: string, provider = 'sousaku'): Promise<{
     success: boolean;
+    status: number;
     provider?: string;
     account_id?: string;
     error?: { message: string };
@@ -277,7 +278,7 @@ export async function deleteProviderAccount(accountId: string, provider = 'sousa
         ...mutationRequestOptions,
         timeout: 30000,
     });
-    return response.data;
+    return { ...response.data, status: response.status };
 }
 
 export interface SettingValue<T> {

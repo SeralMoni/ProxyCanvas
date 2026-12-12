@@ -89,15 +89,12 @@ secrets.json
 # ================================
 # Project Specific
 # ================================
-# Uncomment if you want to exclude config with API keys
-# backend/config.py
+# Live settings are private. Public templates live in config/defaults/.
+/config/*.json
+!/config/*.example.json
 data/*.sqlite
 data/*.sqlite-*
 gallery/
-config/sousaku_accounts.json
-config/lumalabs_config.json
-config/weavy_config.json
-config/kavilo_accounts.json
 experiments/
 
 # auto-token-tool local runtime state
@@ -108,8 +105,4 @@ scripts/auto_token_tool/data/
 scripts/auto_token_tool/runtime/
 scripts/auto_token_tool/browser-profiles/
 
-# Local provider accounts and credentials
-config/wavespeed_accounts.json
-config/lovart_accounts.json
-config/hotgen_accounts.json
-config/oiioii_accounts.json
+/config/*.json.*.tmp

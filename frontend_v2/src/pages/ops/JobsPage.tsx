@@ -142,7 +142,13 @@ export function JobsPage() {
     const addImportedImages = useStore((state) => state.addImportedImages);
     const [syncing, setSyncing] = useState(false);
     const [failedSyncPaths, setFailedSyncPaths] = useState<Set<string>>(new Set());
-    const [checkedFiles, setCheckedFiles] = useState<{ jobId: string; pathsKey: string; existingPaths: Set<string> }>();
+    const [jobDetails, setJobDetails] = useState<{
+        jobId: string;
+        inputImages: GenerationJob['input_images'];
+        params: GenerationJob['params'];
+        pathsKey: string;
+        existingPaths: Set<string>;
+    }>();
 
     const [jobs, setJobs] = useState<GenerationJob[]>([]);
     const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -240,19 +246,22 @@ export function JobsPage() {
 
     const selected = pagedJobs.find((job) => job.id === selectedId) || pagedJobs[0];
     const selectedJobId = selected?.id;
+    const selectedDetails = jobDetails?.jobId === selectedJobId ? jobDetails : undefined;
+    const selectedInputImages = selectedDetails?.inputImages ?? selected?.input_images;
     const selectedResults = Array.isArray(selected?.result) ? selected.result : [];
     const savedPaths = selectedResults.map((image) => image.saved_path).filter(Boolean);
     const pathsKey = savedPaths.length ? JSON.stringify(savedPaths) : '';
 
     useEffect(() => {
-        if (!selectedJobId || !pathsKey) return;
+        if (!selectedJobId) return;
         let cancelled = false;
         checkGenerationJob(selectedJobId).then((response) => {
             if (cancelled || !response.success || !response.data) return;
-            const existingPaths = new Set((response.data.result || [])
+            const detail = response.data;
+            const existingPaths = new Set((detail.result || [])
                 .filter((image) => image.file_exists === true)
                 .map((image) => image.saved_path as string));
-            setCheckedFiles({ jobId: selectedJobId, pathsKey, existingPaths });
+            setJobDetails({ jobId: selectedJobId, inputImages: detail.input_images, params: detail.params, pathsKey, existingPaths });
         }).catch(() => undefined);
         return () => {
             cancelled = true;
@@ -260,17 +269,18 @@ export function JobsPage() {
     }, [selectedJobId, pathsKey]);
 
     const missingImages = useMemo(() => {
-        if (!galleryFullyLoaded || !selected || checkedFiles?.jobId !== selected.id || checkedFiles.pathsKey !== pathsKey) return [];
+        if (!galleryFullyLoaded || !selected || selectedDetails?.pathsKey !== pathsKey) return [];
         return selected.result.filter((img) => {
             const savedPath = img.saved_path as string | undefined;
-            if (!savedPath || !checkedFiles.existingPaths.has(savedPath)) return false;
+            if (!savedPath || !selectedDetails.existingPaths.has(savedPath)) return false;
             if (failedSyncPaths.has(savedPath)) return false;
             return !galleryImages.some((gImg) => isSamePath(gImg, savedPath));
         });
-    }, [selected, checkedFiles, pathsKey, galleryFullyLoaded, galleryImages, failedSyncPaths]);
+    }, [selected, selectedDetails, pathsKey, galleryFullyLoaded, galleryImages, failedSyncPaths]);
 
     const handleSyncToGallery = async () => {
         if (!selected || missingImages.length === 0) return;
+        const params = selectedDetails?.params ?? selected.params;
         setSyncing(true);
         const nextFailed = new Set(failedSyncPaths);
         try {
@@ -292,8 +302,8 @@ export function JobsPage() {
                     prompt: selected.prompt || '无提示词',
                     apiType: selected.provider,
                     params: {
-                        ...(selected.params || {}),
-                        ratio: selected.params?.ratio || selected.params?.size || 'auto',
+                        ...params,
+                        ratio: params?.ratio || params?.size || 'auto',
                         size: img.width && img.height ? `${img.width}x${img.height}` : undefined,
                     },
                     createdAt: selected.created_at || new Date().toISOString(),
@@ -303,7 +313,7 @@ export function JobsPage() {
                     resultIndex: selected.result.indexOf(img) + 1,
                     providerIndex: selected.result.indexOf(img) + 1,
                     originalUrl: typeof img.url === 'string' ? img.url : undefined,
-                    inputImages: Array.isArray(selected.input_images) ? selected.input_images : [],
+                    inputImages: selectedInputImages || [],
                 };
                 
                 try {
@@ -626,7 +636,7 @@ export function JobsPage() {
                                     <div className="text-xs text-[var(--text-muted)]">{referenceCount(selected)} 张</div>
                                 </div>
                                 <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3">
-                                    <ReferenceImageStrip images={selected.input_images} max={12} />
+                                    <ReferenceImageStrip images={selectedInputImages} max={12} />
                                 </div>
                             </section>
                             <section>

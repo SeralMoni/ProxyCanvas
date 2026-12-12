@@ -676,7 +676,6 @@ export function BottomPanel() {
                         min={control.min}
                         max={control.max}
                         step={control.step || 1}
-                        disabled={control.requiresReferenceImage && selectedRefs.length === 0}
                         value={String(controlValue)}
                         onChange={(e) => {
                             const value = e.target.valueAsNumber;

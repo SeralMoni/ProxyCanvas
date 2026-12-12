@@ -84,12 +84,14 @@ Windows 用户也可以在安装依赖后运行 `start.bat`。脚本会启动 Pr
 
 Lovart 从「运行中心 → 账号池」发起 OAuth 授权。WaveSpeed 的 API Key 也在账号池添加。Weavy 刷新账号需要在本机配置 `api_key`，或设置 `WEAVY_FIREBASE_API_KEY` 环境变量。
 
-主要配置文件位于 `config/`，也可以手动编辑：
+首次启动后端时，程序从 `config/defaults/` 补齐 `config/` 下缺少的配置文件。已有文件保持原样。日常设置只修改本机文件，不要在默认模板和渠道预设中填写凭据。升级旧版前请在仓库外备份本机配置。
+
+主要配置文件位于 `config/`，也可以手动编辑
 
 - `config/app_settings.json`：端口、保存目录、代理、缩略图、图廊偏好、任务并发等运行设置。
 - `config/providers.json`：provider 列表、Base URL、API Key、模型列表、前端参数控件和能力描述。
 - `config/sousaku_config.json`：Sousaku token、账号轮换和 credit 估算配置。
-- `config/lumalabs_config.json`：LumaLabs 会话配置，可从 `config/lumalabs_config.example.json` 复制后填写。
+- `config/lumalabs_config.json` 保存本机 LumaLabs 会话配置。
 
 Lovart、WaveSpeed 的预设分别保存在 `config/provider_presets/` 下。真实 API Key、Token 和 OAuth 凭据仅填写到本机，提交配置前保留无凭据的示例值。
 

@@ -28,6 +28,7 @@ statusTone.rate_limited = statusTone.low_quota;
 const providers = ['sousaku', 'hotgen', 'weavy', 'kavilo', 'oiioii', 'wavespeed', 'lovart'];
 const tokenManagedProviders = new Set(providers);
 const ACCOUNT_PROVIDER_STORAGE_KEY = 'proxycanvas.accounts.provider';
+const EMPTY_ACCOUNTS: ProviderAccount[] = [];
 
 function initialProvider() {
     if (typeof window === 'undefined') return 'sousaku';
@@ -66,14 +67,17 @@ function dailySignInLabel(value: unknown) {
 
 export function AccountsPage() {
     const [provider, setProvider] = useState(initialProvider);
-    const loadSequence = useRef(0);
-    const [accounts, setAccounts] = useState<ProviderAccount[]>([]);
+    const currentProvider = useRef(provider);
+    const pendingList = useRef<{ removedIds: Set<string> } | null>(null);
+    const [loadedAccounts, setAccounts] = useState<ProviderAccount[] | null>(null);
+    const accounts = loadedAccounts ?? EMPTY_ACCOUNTS;
     const [query, setQuery] = useState('');
     const [status, setStatus] = useState('all');
     const [refreshing, setRefreshing] = useState(false);
     const [adding, setAdding] = useState(false);
     const [refreshingAccountId, setRefreshingAccountId] = useState<string | null>(null);
     const [signingAccountId, setSigningAccountId] = useState<string | null>(null);
+    const [deletingAccounts, setDeletingAccounts] = useState<Set<string>>(() => new Set());
     const { providers: runtimeProviders } = useProviders();
     const useOAuth = providerById(runtimeProviders, provider)?.accountAuth === 'oauth';
 
@@ -82,16 +86,30 @@ export function AccountsPage() {
     }, [provider]);
 
     const load = async (options?: { refresh?: boolean }) => {
-        const sequence = ++loadSequence.current;
+        if (currentProvider.current !== provider) return;
+        const request = { removedIds: new Set<string>() };
+        pendingList.current = request;
         if (options?.refresh) setRefreshing(true);
         try {
             const response = await listProviderAccounts(provider, options);
-            if (sequence === loadSequence.current && response.success) {
-                setAccounts(response.data || []);
+            if (pendingList.current === request && response.success) {
+                setAccounts((response.data || []).filter((account) => !request.removedIds.has(account.id)));
             }
         } finally {
-            if (sequence === loadSequence.current) setRefreshing(false);
+            if (pendingList.current === request) {
+                pendingList.current = null;
+                setRefreshing(false);
+            }
         }
+    };
+
+    const selectProvider = (nextProvider: string) => {
+        if (nextProvider === currentProvider.current) return;
+        currentProvider.current = nextProvider;
+        pendingList.current = null;
+        setAccounts(null);
+        setRefreshing(false);
+        setProvider(nextProvider);
     };
 
     const handleAddAccounts = async () => {
@@ -211,18 +229,35 @@ export function AccountsPage() {
     };
 
     const handleDeleteAccount = async (account: ProviderAccount) => {
-        if (!tokenManagedProviders.has(provider)) return;
-        const response = await deleteProviderAccount(account.id, provider);
-        if (!response.success) {
-            window.alert(response.error?.message || '账号删除失败');
-            return;
+        if (!tokenManagedProviders.has(provider) || account.provider !== provider || currentProvider.current !== provider) return;
+        const key = `${provider}/${account.id}`;
+        if (deletingAccounts.has(key)) return;
+        setDeletingAccounts((items) => new Set(items).add(key));
+        try {
+            const response = await deleteProviderAccount(account.id, provider);
+            if (currentProvider.current !== provider) return;
+            const message = response.error?.message || '';
+            const alreadyAbsent = response.status === 404 && ['账号不存在', 'account not found', 'account token not found'].includes(message);
+            if (!response.success && !alreadyAbsent) {
+                window.alert(message || '账号删除失败');
+                return;
+            }
+            pendingList.current?.removedIds.add(account.id);
+            setAccounts((items) => items?.filter((item) => item.id !== account.id) ?? null);
+        } catch {
+            if (currentProvider.current === provider) window.alert('账号删除失败');
+        } finally {
+            setDeletingAccounts((items) => {
+                const pending = new Set(items);
+                pending.delete(key);
+                return pending;
+            });
         }
-        setAccounts((items) => items.filter((item) => item.id !== account.id));
     };
 
     useEffect(() => {
         void Promise.resolve().then(() => load());
-        return () => { loadSequence.current += 1; };
+        return () => { pendingList.current = null; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [provider]);
 
@@ -276,7 +311,7 @@ export function AccountsPage() {
                     {providers.map((item) => (
                         <button
                             key={item}
-                            onClick={() => setProvider(item)}
+                            onClick={() => selectProvider(item)}
                             className={`rounded-full px-3 py-1.5 text-sm capitalize transition-colors ${provider === item ? 'bg-[var(--accent-primary)] text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
                         >
                             {providerLabel(item, runtimeProviders)}
@@ -437,7 +472,7 @@ export function AccountsPage() {
                                     <button
                                         className="rounded p-1.5 hover:bg-[var(--bg-card-hover)] hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
                                         title={meta.delete_blocked ? '账号仍绑定未完成任务，请先停用' : '删除账号'}
-                                        disabled={!tokenManagedProviders.has(provider) || !!meta.delete_blocked}
+                                        disabled={!tokenManagedProviders.has(provider) || !!meta.delete_blocked || deletingAccounts.has(`${provider}/${account.id}`)}
                                         onClick={() => void handleDeleteAccount(account)}
                                     >
                                         <Trash2 className="h-4 w-4" />
@@ -448,7 +483,7 @@ export function AccountsPage() {
                     );
                 })}
             </div>
-            {!filtered.length && (
+            {loadedAccounts && !filtered.length && (
                 <div className="rounded-xl border border-dashed border-[var(--border-subtle)] p-12 text-center text-sm text-[var(--text-muted)]">
                     当前 Provider 暂无账号数据
                 </div>

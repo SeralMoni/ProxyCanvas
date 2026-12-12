@@ -200,7 +200,7 @@ const GalleryCard = memo(function GalleryCard({ image, layout = 'css-masonry', s
                 {/* Overlay on hover */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                     <div className="absolute bottom-0 left-0 right-0 p-4">
-                        <p className="text-white text-sm line-clamp-2 mb-2">
+                        <p className="text-white text-sm line-clamp-2! max-h-[2lh] wrap-anywhere mb-2">
                             {image.prompt}
                         </p>
                         <div className="flex items-center justify-between">

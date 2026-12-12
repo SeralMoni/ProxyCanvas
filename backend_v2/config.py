@@ -908,4 +908,20 @@ def apply_runtime_config() -> None:
     OIIOII_CONFIG_PATH = _resolve_project_path(oiioii.get("configPath") or "config/oiioii_accounts.json")
 
 
+def _initialize_local_settings() -> None:
+    """Seed missing settings once. Never replace existing local credentials."""
+    directory = Path(CONFIG_DIR)
+    for template in (directory / "defaults").glob("*.json"):
+        target = directory / template.name
+        if target.exists():
+            continue
+        data = template.read_bytes()
+        try:
+            with target.open("xb") as output:
+                output.write(data)
+        except FileExistsError:
+            pass
+
+
+_initialize_local_settings()
 apply_runtime_config()
