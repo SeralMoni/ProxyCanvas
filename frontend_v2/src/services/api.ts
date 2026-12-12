@@ -180,7 +180,8 @@ export interface ProviderAccount {
         unit?: string;
     };
     running_jobs?: number;
-    last_used_at?: string;
+    checked_at?: string | null;
+    last_used_at?: string | null;
     tags?: string[];
     metadata?: Record<string, any>;
 }
@@ -420,6 +421,7 @@ export interface RuntimeProvider {
     accountsManaged?: boolean;
     accountAuth?: string;
     accountPrompt?: string;
+    accountCreditCapacity?: number;
     badgeClass?: string;
 }
 

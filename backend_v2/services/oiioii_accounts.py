@@ -244,6 +244,7 @@ class OiiOiiAccountService:
                 "unit": "credits",
             },
             "running_jobs": local_running_count,
+            "checked_at": account.get("updated_at"),
             "last_used_at": account.get("updated_at"),
             "tags": [],
             "metadata": {

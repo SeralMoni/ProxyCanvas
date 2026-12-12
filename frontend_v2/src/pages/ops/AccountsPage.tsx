@@ -382,11 +382,14 @@ export function AccountsPage() {
                     const remainingRaw = account.quota?.remaining == null ? Number.NaN : Number(account.quota.remaining);
                     const isCurrency = account.quota?.unit === 'USD';
                     const remaining = Number.isFinite(remainingRaw) ? remainingRaw : 0;
-                    const fixedTotal = provider === 'weavy' ? 200 : provider === 'kavilo' ? 600 : provider === 'oiioii' ? 200 : provider === 'sousaku' || provider === 'hotgen' ? 224 : undefined;
+                    const fixedTotal = current?.accountCreditCapacity;
                     const totalRaw = Number(account.quota?.total);
                     const total = Math.max(remaining, fixedTotal ?? (Number.isFinite(totalRaw) && totalRaw > 0 ? totalRaw : 224));
                     const percent = total > 0 ? Math.max(0, Math.min(100, Math.round((remaining / total) * 100))) : 0;
                     const meta = account.metadata || {};
+                    const checkedAt = account.checked_at === undefined
+                        ? meta.checked_at ?? meta.balance_checked_at ?? account.last_used_at
+                        : account.checked_at;
                     const planTags = accountPlanTags(account, providers);
                     return (
                         <article key={account.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 transition-colors hover:border-[var(--text-muted)]">
@@ -428,7 +431,7 @@ export function AccountsPage() {
                             <div className="mt-3 flex items-center justify-between">
                                 <div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
                                     <ShieldCheck className="h-3.5 w-3.5" />
-                                    {(isCurrency ? meta.balance_checked_at : account.last_used_at) ? new Date(String(isCurrency ? meta.balance_checked_at : account.last_used_at)).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '未记录'}
+                                    {checkedAt ? new Date(checkedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '未记录'}
                                 </div>
                                 <div className="flex items-center gap-1 text-[var(--text-muted)]">
                                     <button

@@ -2135,6 +2135,7 @@ def list_provider_accounts():
                     "unit": "credits",
                 },
                 "running_jobs": running_count,
+                "checked_at": account.get("updated_at"),
                 "last_used_at": account.get("updated_at"),
                 "tags": [tag for tag in [account.get("package_level")] if tag],
                 "metadata": {
@@ -2632,6 +2633,7 @@ def _weavy_provider_account(account: dict, index: int) -> dict:
             "unit": "credits",
         },
         "running_jobs": local_running_count,
+        "checked_at": account.get("updated_at"),
         "last_used_at": account.get("updated_at"),
         "tags": [package_level],
         "metadata": {

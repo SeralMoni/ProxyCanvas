@@ -1,8 +1,30 @@
 from __future__ import annotations
 
 import threading
+from datetime import datetime, timezone
 from queue import Queue
 from typing import Any, Callable
+
+
+def iso_time(value: float | None) -> str | None:
+    return datetime.fromtimestamp(float(value), timezone.utc).isoformat() if value else None
+
+
+def account_status(*, disabled: bool, running: int, invalid: bool, remaining: float | None,
+                   limited: bool = False, low: bool = False) -> str:
+    if disabled:
+        return "disabled"
+    if running:
+        return "busy"
+    if invalid:
+        return "invalid"
+    if limited:
+        return "rate_limited"
+    if low:
+        return "low_quota"
+    if remaining is None:
+        return "unknown"
+    return "low_quota" if remaining <= 0 else "available"
 
 
 class AccountActivity:

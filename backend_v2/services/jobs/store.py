@@ -353,29 +353,22 @@ class JobStore:
         return _redact_inline_images(json_loads(row["input_images_json"], []))
 
 
-def bound_account_jobs(database_path: str, provider: str, *, terminal_errors: tuple[str, ...] = (),
-                       include_terminal: bool = True) -> dict[str, list[str]]:
-    """Common lookup for account removal and original-credential task recovery."""
-    from pathlib import Path
+def bound_account_jobs(database_path: str, provider: str) -> dict[str, list[str]]:
+    """Only pending or executing work holds a credential after a lease is released."""
     path = Path(database_path)
     if not path.is_file():
         return {}
     connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
     try:
         rows = connection.execute(
-            """SELECT id, status, external_task_id, error, params_json FROM jobs
-               WHERE provider = ? AND (
-                   status IN ('queued', 'submitting', 'running', 'saving')
-                   OR (? AND status IN ('failed', 'timeout'))
-               )""",
-            (provider, include_terminal),
+            """SELECT id, params_json FROM jobs
+               WHERE provider = ? AND status IN ('queued', 'submitting', 'running', 'saving')""",
+            (provider,),
         ).fetchall()
     finally:
         connection.close()
     bound: dict[str, list[str]] = {}
-    for job_id, status, task_id, error, raw in rows:
-        if status in {"failed", "timeout"} and (not task_id or (terminal_errors and str(error or "").startswith(terminal_errors))):
-            continue
+    for job_id, raw in rows:
         try:
             identity = (json.loads(raw).get("_provider_context") or {}).get("credential_id")
         except (TypeError, ValueError, AttributeError):

@@ -7,11 +7,10 @@ import secrets
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from threading import BoundedSemaphore, Lock
 
 import config
-from services.account_activity import AccountActivity
+from services.account_activity import AccountActivity, account_status, iso_time
 from services.account_store import AccountStore, credential_id
 from services.lovart_mcp import LovartClient, LovartError, authorization_url, exchange_token
 
@@ -213,30 +212,28 @@ class LovartAccounts(AccountActivity):
     def list_accounts(self, *, refresh=False, logger=None) -> dict:
         if refresh:
             self.refresh_at_startup()
+        from services.jobs.store import bound_account_jobs
+
+        bound = bound_account_jobs(config.JOBS_DB_PATH, "lovart")
         rows = []
         for number, (identity, account) in enumerate(self.store.read()["accounts"].items(), 1):
             active = self.activity_for(identity)["local_running_jobs"]
-            if account.get("disabled"):
-                status = "disabled"
-            elif account.get("invalid"):
-                status = "invalid"
-            elif active:
-                status = "busy"
-            elif account.get("error") or account.get("credits") is None:
-                status = "unknown"
-            else:
-                status = "low_quota" if account["credits"] <= 0 else "available"
-            checked = account.get("checked_at")
-            checked_at = datetime.fromtimestamp(checked, timezone.utc).isoformat() if checked else None
+            remaining = None if account.get("error") else account.get("credits")
+            status = account_status(
+                disabled=bool(account.get("disabled")), running=active,
+                invalid=bool(account.get("invalid")), remaining=remaining,
+            )
+            checked_at = iso_time(account.get("checked_at"))
             rows.append({
                 "id": identity, "label": _account_label(number), "provider": "lovart", "status": status,
                 "running_jobs": active,
-                "last_used_at": checked_at,
-                "quota": {"remaining": None if account.get("error") else account.get("credits"), "unit": "credits"},
+                "checked_at": checked_at, "last_used_at": iso_time(account.get("last_used")),
+                "quota": {"remaining": remaining, "unit": "credits"},
                 "metadata": {
                     "concurrency_limit": account.get("concurrency_limit", 1),
                     "error": account.get("error"),
                     "checked_at": checked_at,
+                    "delete_blocked": bool(active or bound.get(identity)),
                 },
             })
         return {"success": True, "provider": "lovart", "count": len(rows), "data": rows}
@@ -249,7 +246,7 @@ class LovartAccounts(AccountActivity):
 
         with self._account_lock(identity), self._condition:
             if self._in_flight.get(identity) or bound_account_jobs(
-                config.JOBS_DB_PATH, "lovart", include_terminal=False
+                config.JOBS_DB_PATH, "lovart"
             ).get(identity):
                 raise ValueError("该账号仍有未完成的任务，请在任务结束后再删除")
             return {"success": True} if self.store.update(

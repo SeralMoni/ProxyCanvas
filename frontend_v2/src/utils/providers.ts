@@ -4,7 +4,7 @@ import type { ImageItem } from '../types';
 
 type ProviderId = ImageItem['apiType'] | string;
 type ProviderInfo = Pick<RuntimeProvider, 'id' | 'label' | 'accountAuth' | 'accountPrompt' | 'badgeClass'
-    | 'badgeColor' | 'accountsManaged'> & { enabled?: boolean };
+    | 'badgeColor' | 'accountsManaged' | 'accountCreditCapacity'> & { enabled?: boolean };
 
 // Keep the selected channel stable while the runtime registry loads.
 const defaults: ProviderInfo[] = Object.entries(catalog).map(([id, info]) => ({

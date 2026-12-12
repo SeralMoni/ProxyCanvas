@@ -315,6 +315,7 @@ DEFAULT_PROVIDERS_SETTINGS: dict[str, Any] = {
         },
         "sousaku": {
             "label": "Sousaku",
+            "accountCreditCapacity": 224,
             "type": "sousaku",
             "enabled": True,
             "baseUrl": "",
@@ -418,6 +419,7 @@ DEFAULT_PROVIDERS_SETTINGS["providers"]["hotgen"].update({
 
 DEFAULT_PROVIDERS_SETTINGS["providers"]["weavy"] = {
     "label": "Weavy",
+    "accountCreditCapacity": 200,
     "type": "weavy",
     "enabled": True,
     "baseUrl": "https://api.weavy.ai",

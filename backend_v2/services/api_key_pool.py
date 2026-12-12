@@ -107,11 +107,22 @@ class ApiKeyAccountPool(AccountActivity):
                 self._states.pop(identity, None)
             self._condition.notify_all()
 
-    def snapshot(self, identity: str) -> dict[str, Any]:
+    def snapshots(self, identities: list[str]) -> dict[str, dict[str, Any]]:
+        """Read persisted flags once, overlay the current in-memory reservations."""
         with self._condition:
-            if self._store:
-                self._states.setdefault(identity, {}).update(disabled=self._store.states(self._base_url).get(identity, {}).get("disabled", False))
-            return {**self._states.get(identity, {}), "local_running_jobs": len(self._active.get(identity, ())), "reserved_balance": sum(self._reserved.get(identity, {}).values())}
+            stored = self._store.states(self._base_url) if self._store else {}
+            result = {}
+            for identity in identities:
+                state = dict(self._states.get(identity, {}))
+                if self._store:
+                    state["disabled"] = stored.get(identity, {}).get("disabled", False)
+                state["local_running_jobs"] = len(self._active.get(identity, ()))
+                state["reserved_balance"] = sum(self._reserved.get(identity, {}).values())
+                result[identity] = state
+            return result
+
+    def snapshot(self, identity: str) -> dict[str, Any]:
+        return self.snapshots([identity])[identity]
 
     def needs_refresh(self, identity: str, ttl: float) -> bool:
         with self._condition:

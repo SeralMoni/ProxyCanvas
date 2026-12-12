@@ -6,21 +6,17 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
-from datetime import datetime, timezone
 from typing import Any, Callable
 
 import requests
 
 import config
 from services import provider_registry
+from services.account_activity import account_status, iso_time
 from services.api_key_pool import ApiKeyAccountPool, configured_keys, key_id, provider_key_pool
 
 _REFRESH_LOCK = threading.Lock()
 _REFRESHING: dict[tuple[str, str, str], threading.Lock] = {}
-
-
-def _iso(value: Any) -> str | None:
-    return datetime.fromtimestamp(float(value), timezone.utc).isoformat() if value else None
 
 
 def refresh_balances(provider_id: str, provider: dict[str, Any], *, pool: ApiKeyAccountPool | None = None,
@@ -86,8 +82,7 @@ class WaveSpeedAccountService:
 
     def bound_jobs(self, provider_id: str = "wavespeed") -> dict[str, list[str]]:
         from services.jobs.store import bound_account_jobs
-        return bound_account_jobs(config.JOBS_DB_PATH, provider_id,
-                                  terminal_errors=("WaveSpeed failed:", "WaveSpeed cancelled:", "WaveSpeed deleted:"))
+        return bound_account_jobs(config.JOBS_DB_PATH, provider_id)
 
     def guard_provider_update(self, provider_id: str, old: dict[str, Any], new: dict[str, Any]):
         if all(old.get(key) == new.get(key) for key in ("baseUrl", "configPath")):
@@ -95,8 +90,8 @@ class WaveSpeedAccountService:
         pool = provider_key_pool(provider_id, str(old.get("baseUrl") or ""), old.get("configPath"))
 
         def check(removed: set[str]) -> None:
-            if removed and any(self.bound_jobs(provider_id).get(identity) for identity in removed):
-                raise ValueError("账号仍绑定未完成或待继续查询的任务，请先停用，任务处理完成后再删除")
+            if removed and not removed.isdisjoint(self.bound_jobs(provider_id)):
+                raise ValueError("该账号仍有未完成的任务，请在任务结束后再删除")
         keys = configured_keys(old)
         return pool.changing_keys(keys, [], check)
 
@@ -115,36 +110,30 @@ class WaveSpeedAccountService:
             logger("WAVESPEED", "账号余额已刷新", "OK", count=count, total=len(keys))
         bound = self.bound_jobs()
         accounts = []
-        for index, key in enumerate(keys, 1):
-            identity = key_id(key)
-            state = pool.snapshot(identity)
+        identities = [key_id(key) for key in keys]
+        snapshots = pool.snapshots(identities)
+        for index, (key, identity) in enumerate(zip(keys, identities), 1):
+            state = snapshots[identity]
             balance = None if state.get("balance_error") else state.get("balance")
             running = int(state.get("local_running_jobs") or 0)
-            if state.get("disabled"):
-                status = "disabled"
-            elif running:
-                status = "busy"
-            elif state.get("auth_blocked"):
-                status = "invalid"
-            elif float(state.get("cooldown_until") or 0) > time.time():
-                status = "rate_limited"
-            elif state.get("credit_blocked"):
-                status = "low_quota"
-            elif balance is None:
-                status = "unknown"
-            elif balance <= 0 or balance + 1e-9 < float(state.get("last_required") or 0):
-                status = "low_quota"
-            else:
-                status = "available"
+            status = account_status(
+                disabled=bool(state.get("disabled")), running=running,
+                invalid=bool(state.get("auth_blocked")), remaining=balance,
+                limited=float(state.get("cooldown_until") or 0) > time.time(),
+                low=bool(state.get("credit_blocked")) or (
+                    balance is not None and balance + 1e-9 < float(state.get("last_required") or 0)
+                ),
+            )
+            checked_at = iso_time(state.get("balance_checked_at"))
             masked = "••••" + key[-6:]
             accounts.append({
                 "id": identity, "provider": "wavespeed", "label": f"账号 {index}", "status": status,
                 "quota": {"remaining": balance, "unit": "USD"}, "running_jobs": running,
-                "last_used_at": _iso(state.get("last_used_at")), "tags": [],
-                "metadata": {"token_masked": masked, "currency": "USD", "balance_checked_at": _iso(state.get("balance_checked_at")),
+                "checked_at": checked_at, "last_used_at": iso_time(state.get("last_used_at")), "tags": [],
+                "metadata": {"token_masked": masked, "currency": "USD", "balance_checked_at": checked_at,
                              "last_error": state.get("balance_error") or state.get("last_error") or "",
                              "delete_blocked": bool(bound.get(identity) or running), "disabled": bool(state.get("disabled")),
-                             "cooldown_until": _iso(state.get("cooldown_until"))},
+                             "cooldown_until": iso_time(state.get("cooldown_until"))},
             })
         return {"success": True, "provider": "wavespeed", "count": len(accounts), "data": accounts}
 
@@ -191,7 +180,7 @@ class WaveSpeedAccountService:
             return len(accounts) != before
         def check(removed):
             if removed and self.bound_jobs().get(account_id):
-                raise ValueError("账号仍绑定未完成或待继续查询的任务，请先停用，任务处理完成后再删除")
+                raise ValueError("该账号仍有未完成的任务，请在任务结束后再删除")
         if not pool.mutate_accounts(remove, check):
             return None
         return {"success": True, "provider": "wavespeed", "account_id": account_id}
