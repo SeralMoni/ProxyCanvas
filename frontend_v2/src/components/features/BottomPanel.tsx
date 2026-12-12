@@ -225,10 +225,10 @@ export function BottomPanel() {
     );
 
     useEffect(() => {
-        if (!apiOptions.some((option) => option.value === selectedApi)) {
+        if (providers.length && apiOptions.length && !apiOptions.some((option) => option.value === selectedApi)) {
             setSelectedApi(apiOptions[0].value);
         }
-    }, [apiOptions, selectedApi, setSelectedApi]);
+    }, [providers.length, apiOptions, selectedApi, setSelectedApi]);
 
     useEffect(() => {
         if (!showImagePicker) {
@@ -344,8 +344,9 @@ export function BottomPanel() {
         }
     };
 
+    const canGenerate = Boolean(currentPrompt.trim() && selectedProvider && selectedProvider.enabled !== false);
     const handleGenerate = async () => {
-        if (!currentPrompt.trim()) return;
+        if (!canGenerate) return;
 
         setError(null);
 
@@ -370,9 +371,7 @@ export function BottomPanel() {
         const styleInput = styleReference && compactReferenceInput(styleReference);
         if (styleInput) imageUrls.push({ ...styleInput, role: 'style' });
 
-        const params = withModel(selectedApi, sanitizeParamsForModel(
-            { ...selectedModelConfig?.defaults, ...generateParams }, selectedModelConfig,
-        ), selectedModelValue);
+        const params = withModel(selectedApi, { ...activeModelParams }, selectedModelValue);
         for (const control of selectedModelControls) {
             if (control.type !== 'number' || control.key === 'styleReference') continue;
             if (control.requiresReferenceImage && selectedImages.length === 0) continue;
@@ -552,13 +551,35 @@ export function BottomPanel() {
         || modelOptionsForSelectedApi.find((model) => model.value === selectedProvider?.defaultModel)
         || modelOptionsForSelectedApi[0];
     const selectedModelValue = selectedModelConfig?.value || '';
-    const activeModelParams = sanitizeParamsForModel(generateParams, selectedModelConfig);
+    const activeModelParams = sanitizeParamsForModel(
+        { ...selectedModelConfig?.defaults, ...generateParams }, selectedModelConfig,
+    );
     const selectedModelControls = (selectedModelConfig?.controls || []).filter(
         (control) => !HIDDEN_MODEL_CONTROL_KEYS.has(String(control.key)),
     );
     const styleReference = selectedModelControls.some((control) => control.key === 'styleReference')
         ? uploadedImages.find((img) => img.id === styleReferenceId && isReferenceReady(img))
         : undefined;
+
+    // Repair out-of-range settings left by older versions once on model entry.
+    // Do not reset a partially typed number while the user edits this model.
+    const lastModel = useRef<ModelOption | undefined>(undefined);
+    useEffect(() => {
+        if (!selectedProvider || !selectedModelConfig || lastModel.current === selectedModelConfig) return;
+        lastModel.current = selectedModelConfig;
+        const changes: Partial<GenerateParams> = {};
+        for (const control of selectedModelConfig.controls || []) {
+            if (control.type !== 'number' || control.key === 'styleReference') continue;
+            const value = generateParams[control.key];
+            const fallback = selectedModelConfig.defaults?.[control.key];
+            if (value === undefined || typeof fallback !== 'number') continue;
+            if (typeof value !== 'number' || !Number.isFinite(value)
+                || value < (control.min ?? -Infinity) || value > (control.max ?? Infinity)) {
+                Object.assign(changes, { [control.key]: fallback });
+            }
+        }
+        if (Object.keys(changes).length) setGenerateParams(changes, selectedModelConfig.value);
+    }, [selectedProvider, selectedModelConfig, generateParams, setGenerateParams]);
 
     const handleModelChange = (nextModelValue: string) => {
         setSelectedModel(nextModelValue);
@@ -573,12 +594,12 @@ export function BottomPanel() {
         const resolutionByRatio = selectedModelConfig?.constraints?.resolutionByRatio;
         if (!resolutionByRatio) return false;
         if (control.key === 'resolution') {
-            const ratio = String(generateParams.ratio || selectedModelConfig?.defaults?.ratio || '16:9');
+            const ratio = String(activeModelParams.ratio || '16:9');
             const allowedRatios = resolutionByRatio[value];
             return Boolean(allowedRatios && ratio !== 'auto' && !allowedRatios.includes(ratio));
         }
         if (control.key === 'ratio') {
-            const resolution = String(generateParams.resolution || selectedModelConfig?.defaults?.resolution || '');
+            const resolution = String(activeModelParams.resolution || '');
             const allowedRatios = resolutionByRatio[resolution];
             return Boolean(allowedRatios && value !== 'auto' && !allowedRatios.includes(value));
         }
@@ -593,15 +614,7 @@ export function BottomPanel() {
             const formats = selectedModelConfig?.constraints?.outputFormatByBackground?.[rawValue];
             if (formats?.length) updates.outputFormat = formats[0];
         }
-        const resolutionByRatio = selectedModelConfig?.constraints?.resolutionByRatio;
-        if (control.key === 'ratio' && resolutionByRatio) {
-            const currentResolution = String(generateParams.resolution || selectedModelConfig?.defaults?.resolution || '');
-            const allowedRatios = resolutionByRatio[currentResolution];
-            if (allowedRatios && rawValue !== 'auto' && !allowedRatios.includes(rawValue)) {
-                updates.resolution = '2K';
-            }
-        }
-        setGenerateParams(updates);
+        setGenerateParams(updates, selectedModelValue);
     };
 
     const renderControl = (control: ModelControl) => {
@@ -673,7 +686,7 @@ export function BottomPanel() {
                         onChange={(e) => {
                             const value = e.target.valueAsNumber;
                             const next = Number.isFinite(value) ? value : selectedModelConfig?.defaults?.[key];
-                            setGenerateParams({ [key]: next });
+                            setGenerateParams({ [key]: next }, selectedModelValue);
                         }}
                         className={`${composerControlClass} w-20`}
                     />
@@ -696,7 +709,7 @@ export function BottomPanel() {
                         const value = String(optionValue(option));
                         const disabled = isControlOptionDisabled(control, value);
                         const pixelSize = control.key === 'resolution'
-                            ? pixelSizeFor(selectedModelConfig, String(generateParams.ratio || selectedModelConfig?.defaults?.ratio || '16:9'), value)
+                            ? pixelSizeFor(selectedModelConfig, String(activeModelParams.ratio || '16:9'), value)
                             : undefined;
                         return (
                             <option key={value} value={value} disabled={disabled}>
@@ -860,8 +873,8 @@ export function BottomPanel() {
                     {/* Generate button */}
                     <button
                         onClick={handleGenerate}
-                        disabled={!currentPrompt.trim()}
-                        className={`p-2.5 rounded-xl transition-all ${currentPrompt.trim()
+                        disabled={!canGenerate}
+                        className={`p-2.5 rounded-xl transition-all ${canGenerate
                             ? 'bg-[var(--accent-primary)] text-white hover:bg-[var(--accent-secondary)] hover-glow'
                             : 'bg-[var(--bg-secondary)] text-[var(--text-muted)] cursor-not-allowed'
                             }`}
@@ -1076,7 +1089,7 @@ export function BottomPanel() {
                         onConfirm={(maskDataUrl, feather, inputMaxEdge) => {
                             setMaskData(maskEditingImageId, maskDataUrl, feather);
                             if (inputMaxEdge) {
-                                setGenerateParams({ inputMaxEdge });
+                                setGenerateParams({ inputMaxEdge }, selectedModelValue);
                             }
                             setMaskEditingImageId(null);
                         }}

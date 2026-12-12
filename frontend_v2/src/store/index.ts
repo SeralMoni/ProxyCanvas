@@ -223,16 +223,15 @@ function mergeGenerateParams(
     state: Pick<AppState, 'sharedGenerateParams' | 'perApiParams' | 'perApiModelParams'>,
 ): GenerateParams {
     return normalizeGenerateParams({
-        ...(DEFAULT_PER_API_PARAMS[api] || { ratio: '16:9', quality: 'high', imageCount: 1 }),
-        ...(state.perApiParams?.[api] || {}),
-        ...(state.perApiModelParams?.[api]?.[model] || {}),
+        ...DEFAULT_PER_API_PARAMS[api],
+        ...(state.perApiModelParams?.[api]?.[model] ?? state.perApiParams?.[api]),
         ...(state.sharedGenerateParams || {}),
     } as GenerateParams);
 }
 
 function buildModelSnapshot(api: ApiType, model: string, base?: Partial<GenerateParams>): GenerateParams {
     const snapshot = normalizeGenerateParams({
-        ...(DEFAULT_PER_API_PARAMS[api] || { ratio: '16:9', quality: 'high', imageCount: 1 }),
+        ...DEFAULT_PER_API_PARAMS[api],
         ...(base || {}),
     } as GenerateParams);
     return withModel(api, snapshot, model);
@@ -361,7 +360,7 @@ interface AppState {
     selectedModelByApi: Record<string, string>;
     perApiModelParams: Record<string, Record<string, GenerateParams>>;
     setSelectedModel: (model: string) => void;
-    setGenerateParams: (params: Partial<GenerateParams>) => void;
+    setGenerateParams: (params: Partial<GenerateParams>, model: string) => void;
 
     // Upload state
     uploadedImages: UploadedImage[];
@@ -798,7 +797,8 @@ export const useStore = create<AppState>()(
             setSelectedModel: (model) => set((state) => {
                 const api = state.selectedApi;
                 const currentModels = state.perApiModelParams?.[api] || {};
-                const nextSnapshot = currentModels[model] || buildModelSnapshot(api, model, mergeGenerateParams(api, model, state));
+                // Only shared preferences may carry over to a model with no saved settings.
+                const nextSnapshot = currentModels[model] || buildModelSnapshot(api, model, state.sharedGenerateParams);
                 const nextPerApiModelParams = {
                     ...state.perApiModelParams,
                     [api]: {
@@ -820,14 +820,15 @@ export const useStore = create<AppState>()(
                 };
             }),
             // generateParams is computed via selector: useGenerateParams()
-            setGenerateParams: (params) => set((state) => {
+            setGenerateParams: (params, model) => set((state) => {
                 const api = state.selectedApi;
-                const model = resolveSelectedModel(api, state);
                 const currentModels = state.perApiModelParams?.[api] || {};
                 const base = currentModels[model] || buildModelSnapshot(api, model, state.perApiParams?.[api]);
                 const changes = normalizeGenerateParams(params);
                 const snapshot = withModel(api, normalizeGenerateParams({ ...base, ...changes }), model);
                 return {
+                    selectedModelByApi: state.selectedModelByApi[api] === model ? state.selectedModelByApi
+                        : { ...state.selectedModelByApi, [api]: model },
                     sharedGenerateParams: { ...state.sharedGenerateParams, ...pickSharedGenerateParams(changes) },
                     perApiModelParams: { ...state.perApiModelParams, [api]: { ...currentModels, [model]: snapshot } },
                     perApiParams: { ...state.perApiParams, [api]: snapshot },

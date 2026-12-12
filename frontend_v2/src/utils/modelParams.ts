@@ -32,14 +32,14 @@ export function galleryJobMetadata(
     submitted: GenerateParams = {},
 ): Pick<ImageItem, 'params' | 'jobId'> {
     const source = job.params || {};
-    const fields = Object.fromEntries(Object.entries(source).filter(([key, value]) =>
+    const fields = Object.fromEntries(Object.entries({ ...submitted, ...source }).filter(([key, value]) =>
         !PRIVATE_FIELD.test(key) && !REQUEST_FIELDS.has(key)
         && ['string', 'number', 'boolean'].includes(typeof value),
     ));
-    const params: GenerateParams = { ...submitted, ...fields };
+    const params: GenerateParams = { ...fields };
     const count = Number(params.imageCount ?? source.n ?? source.number);
     if (Number.isInteger(count) && count > 0) params.imageCount = count;
-    const model = modelIdFor(job.provider, fields) || modelIdFor(job.provider, submitted);
+    const model = modelIdFor(job.provider, source) || modelIdFor(job.provider, submitted);
     return { jobId: job.id, params: withModel(job.provider, params, model) };
 }
 
@@ -77,9 +77,22 @@ export function sanitizeParamsForModel(params: GenerateParams, model?: Schema): 
     }
     const constraints = (model.constraints || {}) as {
         fixedImageCount?: number;
+        resolutionByRatio?: Record<string, string[]>;
         outputFormatByBackground?: Record<string, string[]>;
     };
     if (constraints.fixedImageCount) next.imageCount = constraints.fixedImageCount;
+    // Shared choices may be valid individually but not in combination on this model.
+    const limits = constraints.resolutionByRatio;
+    const ratio = String(next.ratio ?? defaults.ratio ?? '');
+    const resolution = String(next.resolution ?? defaults.resolution ?? '');
+    if (limits?.[resolution] && ratio && ratio !== 'auto' && !limits[resolution].includes(ratio)) {
+        const choices = model.controls.find((control) => control.key === 'resolution')?.options || [];
+        const values = choices.map((item) => String(typeof item === 'object' ? item.value : item));
+        const preferred = String(defaults.resolution ?? '');
+        const compatible = [preferred, ...values].find((value) =>
+            values.includes(value) && (!limits[value] || limits[value].includes(ratio)));
+        if (compatible) next.resolution = compatible;
+    }
     const formats = constraints.outputFormatByBackground?.[String(next.background ?? defaults.background ?? '')];
     if (formats?.length && !formats.includes(String(next.outputFormat ?? defaults.outputFormat))) {
         next.outputFormat = formats[0];

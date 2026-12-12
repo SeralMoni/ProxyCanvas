@@ -45,8 +45,7 @@ function option(provider: ProviderInfo) {
 }
 
 export function generationProviderOptions(providers: RuntimeProvider[]) {
-    const enabled = providers.filter((item) => item.enabled !== false);
-    return (enabled.length ? enabled : defaults).map(option);
+    return (providers.length ? providers : defaults).filter((item) => item.enabled !== false).map(option);
 }
 
 export function importProviderOptions(providers: RuntimeProvider[]) {
