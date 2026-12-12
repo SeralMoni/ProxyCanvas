@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { useShallow } from 'zustand/react/shallow';
 import type { BackendCapabilities, ImageItem, FilterState, UploadedImage, GenerateParams, ThoughtImage } from '../types';
+import { modelParamKey, withModel } from '../utils/modelParams';
 import { getBackendCapabilities, importReferenceImageUrl, loadBackendSettings, loadGallery, loadReferenceImages, resetBackendSettings, saveBackendSettings, saveToGallery, deleteFromGallery, deleteReferenceImage, updateGalleryTags, uploadReferenceImage } from '../services/api';
 import type { ReferenceImageAsset } from '../services/api';
 import type { AppThemeId } from '../theme/appThemes';
@@ -229,22 +230,12 @@ function mergeGenerateParams(
     } as GenerateParams);
 }
 
-function modelParamKey(api: ApiType): 'apimartModel' | 'cliproxyModel' | 'sousakuModel' | 'model' {
-    if (api === 'apimart') return 'apimartModel';
-    if (api === 'cliproxy') return 'cliproxyModel';
-    if (api === 'sousaku' || api === 'hotgen') return 'sousakuModel';
-    return 'model';
-}
-
 function buildModelSnapshot(api: ApiType, model: string, base?: Partial<GenerateParams>): GenerateParams {
     const snapshot = normalizeGenerateParams({
         ...(DEFAULT_PER_API_PARAMS[api] || { ratio: '16:9', quality: 'high', imageCount: 1 }),
         ...(base || {}),
     } as GenerateParams);
-    if (api === 'apimart') snapshot.apimartModel = model;
-    if (api === 'cliproxy') snapshot.cliproxyModel = model;
-    if (api === 'sousaku' || api === 'hotgen') snapshot.sousakuModel = model;
-    return snapshot;
+    return withModel(api, snapshot, model);
 }
 
 function resolveSelectedModel(api: ApiType, state: Pick<AppState, 'selectedModelByApi' | 'perApiModelParams' | 'perApiParams'>): string {
@@ -830,50 +821,16 @@ export const useStore = create<AppState>()(
             }),
             // generateParams is computed via selector: useGenerateParams()
             setGenerateParams: (params) => set((state) => {
-                const nextParams = normalizeGenerateParams(params);
+                const api = state.selectedApi;
+                const model = resolveSelectedModel(api, state);
+                const currentModels = state.perApiModelParams?.[api] || {};
+                const base = currentModels[model] || buildModelSnapshot(api, model, state.perApiParams?.[api]);
+                const changes = normalizeGenerateParams(params);
+                const snapshot = withModel(api, normalizeGenerateParams({ ...base, ...changes }), model);
                 return {
-                // Keep common knobs globally stable, but still remember the current model snapshot.
-                sharedGenerateParams: {
-                    ...state.sharedGenerateParams,
-                    ...pickSharedGenerateParams(nextParams),
-                },
-                perApiModelParams: (() => {
-                    const api = state.selectedApi;
-                    const model = resolveSelectedModel(api, state);
-                    const currentModels = state.perApiModelParams?.[api] || {};
-                    const baseSnapshot = currentModels[model] || buildModelSnapshot(api, model, state.perApiParams?.[api]);
-                    const nextSnapshot = normalizeGenerateParams({
-                        ...baseSnapshot,
-                        ...nextParams,
-                    });
-                    if (api === 'apimart') nextSnapshot.apimartModel = model;
-                    if (api === 'cliproxy') nextSnapshot.cliproxyModel = model;
-                    if (api === 'sousaku' || api === 'hotgen') nextSnapshot.sousakuModel = model;
-                    return {
-                        ...state.perApiModelParams,
-                        [api]: {
-                            ...currentModels,
-                            [model]: nextSnapshot,
-                        },
-                    };
-                })(),
-                perApiParams: (() => {
-                    const api = state.selectedApi;
-                    const model = resolveSelectedModel(api, state);
-                    const currentModels = state.perApiModelParams?.[api] || {};
-                    const baseSnapshot = currentModels[model] || buildModelSnapshot(api, model, state.perApiParams?.[api]);
-                    const nextSnapshot = normalizeGenerateParams({
-                        ...baseSnapshot,
-                        ...nextParams,
-                    });
-                    if (api === 'apimart') nextSnapshot.apimartModel = model;
-                    if (api === 'cliproxy') nextSnapshot.cliproxyModel = model;
-                    if (api === 'sousaku' || api === 'hotgen') nextSnapshot.sousakuModel = model;
-                    return {
-                        ...state.perApiParams,
-                        [api]: nextSnapshot,
-                    };
-                })(),
+                    sharedGenerateParams: { ...state.sharedGenerateParams, ...pickSharedGenerateParams(changes) },
+                    perApiModelParams: { ...state.perApiModelParams, [api]: { ...currentModels, [model]: snapshot } },
+                    perApiParams: { ...state.perApiParams, [api]: snapshot },
                 };
             }),
 

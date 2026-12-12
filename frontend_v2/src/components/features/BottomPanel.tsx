@@ -9,7 +9,7 @@ import { isMaskSupported } from '../../types';
 import { MaskEditor } from './MaskEditor';
 import { useProviders } from '../../hooks/useProviders';
 import { generationProviderOptions } from '../../utils/providers';
-import { sanitizeParamsForModel } from '../../utils/modelParams';
+import { modelParamKey, sanitizeParamsForModel, withModel } from '../../utils/modelParams';
 
 type ModelOption = {
     value: string;
@@ -106,13 +106,6 @@ function providerModelOptions(providers: RuntimeProvider[], providerId: string, 
 
 function providerDefaultModel(providers: RuntimeProvider[], providerId: string, fallback: string) {
     return providers.find((provider) => provider.id === providerId)?.defaultModel || fallback;
-}
-
-function modelParamKey(api: string): keyof GenerateParams {
-    if (api === 'apimart') return 'apimartModel';
-    if (api === 'cliproxy') return 'cliproxyModel';
-    if (api === 'sousaku' || api === 'hotgen') return 'sousakuModel';
-    return 'model';
 }
 
 function optionValue(option: ControlOption) {
@@ -377,9 +370,9 @@ export function BottomPanel() {
         const styleInput = styleReference && compactReferenceInput(styleReference);
         if (styleInput) imageUrls.push({ ...styleInput, role: 'style' });
 
-        const params = sanitizeParamsForModel({ ...selectedModelConfig?.defaults, ...generateParams,
-            ...(selectedModelConfig?.routes ? { model: selectedModelConfig.value } : {}),
-        }, selectedModelConfig);
+        const params = withModel(selectedApi, sanitizeParamsForModel(
+            { ...selectedModelConfig?.defaults, ...generateParams }, selectedModelConfig,
+        ), selectedModelValue);
         for (const control of selectedModelControls) {
             if (control.type !== 'number' || control.key === 'styleReference') continue;
             if (control.requiresReferenceImage && selectedImages.length === 0) continue;

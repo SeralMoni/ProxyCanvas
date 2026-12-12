@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { checkGenerationJob, deleteGenerationJob, deleteGenerationJobs, listGenerationJobs, saveToGallery, type GenerationJob } from '../../services/api';
 import { useStore } from '../../store';
 import { useProviders } from '../../hooks/useProviders';
+import { galleryJobMetadata, modelIdFor, modelLabel } from '../../utils/modelParams';
 import { providerById, providerLabel } from '../../utils/providers';
 import { ReferenceImageStrip } from '../../components/shared/ReferenceImageStrip';
 
@@ -171,9 +172,8 @@ export function JobsPage() {
     const { providers } = useProviders();
 
     const jobModelLabel = (job: GenerationJob) => {
-        const modelId = String(job.params?.model || '');
-        const model = providerById(providers, job.provider)?.models.find((item) => item.value === modelId);
-        return model?.label || modelId || '-';
+        const modelId = modelIdFor(job.provider, job.params || {});
+        return modelLabel(modelId, providerById(providers, job.provider)?.models) || '-';
     };
 
     const hasActiveJobs = useMemo(
@@ -280,7 +280,9 @@ export function JobsPage() {
 
     const handleSyncToGallery = async () => {
         if (!selected || missingImages.length === 0) return;
-        const params = selectedDetails?.params ?? selected.params;
+        const { params, jobId } = galleryJobMetadata({
+            id: selected.id, provider: selected.provider, params: selectedDetails?.params ?? selected.params,
+        });
         setSyncing(true);
         const nextFailed = new Set(failedSyncPaths);
         try {
@@ -304,12 +306,12 @@ export function JobsPage() {
                     params: {
                         ...params,
                         ratio: params?.ratio || params?.size || 'auto',
-                        size: img.width && img.height ? `${img.width}x${img.height}` : undefined,
+                        size: img.width && img.height ? `${img.width}x${img.height}` : params.size,
                     },
                     createdAt: selected.created_at || new Date().toISOString(),
                     isFavorite: false,
                     tags: [],
-                    jobId: selected.id,
+                    jobId,
                     resultIndex: selected.result.indexOf(img) + 1,
                     providerIndex: selected.result.indexOf(img) + 1,
                     originalUrl: typeof img.url === 'string' ? img.url : undefined,

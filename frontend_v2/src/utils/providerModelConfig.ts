@@ -1,5 +1,6 @@
 import type { RuntimeProvider } from '../services/api';
 import type { GenerateParams } from '../types';
+import { modelIdFor, modelLabel } from './modelParams';
 
 type Model = RuntimeProvider['models'][number];
 type Control = NonNullable<Model['controls']>[number];
@@ -121,7 +122,7 @@ export function buildModelConfig(modelValue: string, draft = createModelDraft(mo
 export function configuredImageDetails(params: GenerateParams, models: Model[]) {
     const model = models.find((item) => item.value === params.model);
     const rows: Array<{ label: string; value: string }> = [];
-    if (params.model) rows.push({ label: '模型', value: model?.label || params.model });
+    if (params.model) rows.push({ label: '模型', value: modelLabel(params.model, models) });
     const fallback = { ratio: '比例', resolution: '分辨率', quality: '画质', complexity: '复杂度', outputFormat: '输出格式', background: '背景' };
     const controls: Control[] = model?.controls || Object.entries(fallback).map(([key, label]) => ({ key, label }));
     for (const control of controls) {
@@ -172,13 +173,12 @@ export function imageParameterDetails(providerId: string, params: GenerateParams
         const thinking = params.thinkingLevel || 'Minimal';
         add('思考', thinking, thinking === 'High' ? 'bg-amber-500/20 text-amber-400' : 'bg-gray-500/20 text-gray-400');
     }
-    if (providerId === 'apimart') { add('模型', params.apimartModel); add('分辨率', params.resolution); }
-    if (providerId === 'cliproxy') { add('模型', params.cliproxyModel); add('分辨率', params.resolution); }
-    if (providerId === 'lovart') {
-        const model = models.find((item) => item.value === params.model);
-        add('模型', model?.label || params.model);
+    const modelId = modelIdFor(providerId, params);
+    if (modelId) {
+        const label = modelLabel(modelId, models);
+        add('模型', label === modelId && ['sousaku', 'hotgen'].includes(providerId) ? formatSousakuModel(modelId) : label);
     }
-    if (['sousaku', 'hotgen'].includes(providerId) && params.sousakuModel) add('模型', formatSousakuModel(params.sousakuModel));
+    if (['apimart', 'cliproxy'].includes(providerId)) add('分辨率', params.resolution);
     if (['sousaku', 'hotgen', 'kavilo', 'oiioii'].includes(providerId)) add('分辨率', params.resolution?.toUpperCase());
     if (['sousaku', 'hotgen'].includes(providerId) && params.sousakuAutoOptimize !== undefined) {
         add('自动优化', params.sousakuAutoOptimize ? '开启' : '关闭',

@@ -6,7 +6,7 @@
  */
 
 import type { GenerateParams, ImageItem, ReferenceImageInput, ThoughtImage } from '../types';
-import { sanitizeParamsForModel } from '../utils/modelParams';
+import { galleryJobMetadata, modelIdFor, sanitizeParamsForModel } from '../utils/modelParams';
 import {
     checkGenerationJob,
     createGenerationJob,
@@ -49,14 +49,6 @@ function resolveProvider(apiType: GenerationRequest['apiType']) {
     return apiType === 'other' ? 'apimart' : apiType;
 }
 
-function modelValueFor(provider: string, params: GenerateParams, modelConfig?: GenerationRequest['modelConfig']) {
-    if (modelConfig?.value) return modelConfig.value;
-    if (provider === 'apimart') return params.apimartModel || 'gemini-3-pro-image-preview';
-    if (provider === 'cliproxy') return params.cliproxyModel || 'gpt-image-2';
-    if (provider === 'sousaku' || provider === 'hotgen') return params.sousakuModel || 'gpt-image-2';
-    return params.model || modelConfig?.value || '';
-}
-
 function buildProviderRequest(request: GenerationRequest): { provider: string; payload: ProviderPayload } {
     const { prompt, apiType, modelConfig, imageUrls, maskDataUrl, maskFeather } = request;
     const params = sanitizeParamsForModel({ ...modelConfig?.defaults, ...request.params }, modelConfig);
@@ -67,7 +59,7 @@ function buildProviderRequest(request: GenerationRequest): { provider: string; p
     }
     const provider = resolveProvider(apiType);
     const n = imageCountFor(request);
-    const model = modelValueFor(provider, params, modelConfig);
+    const model = modelConfig?.value || modelIdFor(provider, params);
     return {
         provider,
         payload: {
@@ -159,11 +151,8 @@ function applyJobImages(
     callbacks: GenerationCallbacks,
 ) {
     const { placeholderIds } = request;
-    const jobModel = job.params?.model;
-    const modelId = typeof jobModel === 'string' && jobModel
-        ? jobModel
-        : request.modelConfig?.value || request.params.model;
-    const lovartParams = job.provider === 'lovart' ? { ...request.params, model: modelId } : undefined;
+    if (!job.result?.length) return;
+    const metadata = galleryJobMetadata(job, request.params);
     const nextAssignments = new Map<string, { key: string; identity: string; image: Record<string, unknown> }>();
     const usedIdentities = new Set<string>();
     const images = job.result || [];
@@ -197,7 +186,7 @@ function applyJobImages(
             const slotIndex = placeholderIds.indexOf(placeholderId) + 1;
             const applied = callbacks.onSuccess(placeholderId, {
                 ...toDisplayResult(assignment.image),
-                ...(lovartParams && { jobId: job.id, params: lovartParams }),
+                ...metadata,
                 resultIndex: slotIndex > 0 ? slotIndex : undefined,
             });
             if (applied === false) {

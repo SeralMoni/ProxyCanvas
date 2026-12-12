@@ -34,6 +34,7 @@ from services.public_uploader import upload_public_image
 from services.reference_library import ensure_public_url
 from services.reference_inputs import normalize_reference_inputs
 from services.jobs import JobStore, JobWorker
+from services.jobs.payloads.common import flatten_payload, model_value
 from services import provider_registry
 import concurrent.futures
 import openai
@@ -1958,6 +1959,10 @@ def create_job():
         params.pop("apiType", None)
         params.pop("api_type", None)
         params.pop("channel", None)
+        if not params.get("model"):
+            model = model_value(provider, flatten_payload(params), {})
+            if model:
+                params["model"] = model
         max_attempts = int(data.get("max_attempts") or 1)
         job = _JOB_STORE.create_job(
             provider=provider,
@@ -2037,10 +2042,12 @@ def cancel_job(job_id):
 
 def _public_job(job):
     job = dict(job)
+    params = job.get("params") or {}
+    if "_provider_context" in params:
+        job["params"] = {key: value for key, value in params.items() if key != "_provider_context"}
     if job.get("provider") == "lovart":
         if job.get("error"):
             job["error"] = display_lovart_error(job["error"])
-        job["params"] = {key: value for key, value in (job.get("params") or {}).items() if key != "_provider_context"}
         if str(job.get("external_task_id") or "").startswith("lovart-result:"):
             job["external_task_id"] = None
     return job
