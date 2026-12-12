@@ -544,10 +544,17 @@ def _load_provider_presets() -> dict[str, Any]:
     return presets
 
 
+# Public display and account capabilities, shared with the offline UI fallback.
+PROVIDER_CATALOG = json.loads((Path(CONFIG_DIR) / "provider_catalog.json").read_text(encoding="utf-8-sig"))
 PROVIDER_PRESETS = _load_provider_presets()
 DEFAULT_PROVIDERS_SETTINGS["providers"].update(PROVIDER_PRESETS)
-DEFAULT_APP_SETTINGS["jobs"]["providerLimits"].setdefault("wavespeed", 10)
-DEFAULT_APP_SETTINGS["jobs"]["providerLimits"].setdefault("lovart", 4)
+for _id, _entry in PROVIDER_CATALOG.items():
+    if "defaultConcurrency" in _entry:
+        DEFAULT_APP_SETTINGS["jobs"]["providerLimits"].setdefault(_id, _entry["defaultConcurrency"])
+
+
+def account_auth(provider_type: str) -> str:
+    return PROVIDER_CATALOG.get(provider_type, {}).get("accountAuth", "")
 
 
 def write_json(path: str, data: dict[str, Any]) -> None:
@@ -749,16 +756,10 @@ def normalized_providers_settings(raw: dict[str, Any] | None = None) -> dict[str
             provider["responseFormat"] = str(provider.get("responseFormat") or defaults.get("responseFormat") or "")
         if provider.get("imageAction") or defaults.get("imageAction"):
             provider["imageAction"] = str(provider.get("imageAction") or defaults.get("imageAction") or "")
-        if provider["type"] in {"sousaku", "hotgen", "weavy", "kavilo", "oiioii", "wavespeed", "lovart"}:
-            fallback_config_path = {
-                "hotgen": "config/hotgen_config.json",
-                "weavy": "config/weavy_config.json",
-                "kavilo": "config/kavilo_accounts.json",
-                "oiioii": "config/oiioii_accounts.json",
-                "wavespeed": "config/wavespeed_accounts.json",
-                "lovart": "config/lovart_accounts.json",
-            }.get(provider["type"], "config/sousaku_config.json")
-            provider["configPath"] = str(provider.get("configPath") or defaults.get("configPath") or fallback_config_path)
+        if account_auth(provider["type"]):
+            account_defaults = DEFAULT_PROVIDERS_SETTINGS["providers"].get(provider["type"], {})
+            provider["configPath"] = str(provider.get("configPath") or account_defaults.get("configPath")
+                                         or f"config/{provider_id}_accounts.json")
     return data
 
 
@@ -813,7 +814,7 @@ def write_app_settings(settings: dict[str, Any]) -> None:
 def write_providers_settings(settings: dict[str, Any]) -> None:
     data = normalized_providers_settings(settings)
     for provider in data["providers"].values():
-        if provider.get("type") in {"wavespeed", "lovart"}:
+        if account_auth(provider.get("type", "")) in {"apiKey", "oauth"}:
             for key in ("apiKey", "apiKeys", "perKeyLimit"):
                 provider.pop(key, None)
     write_json(PROVIDERS_SETTINGS_PATH, data)

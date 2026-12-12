@@ -2,7 +2,7 @@ import { Copy, MousePointerClick, Plus, RefreshCw, Search, ShieldCheck, ToggleLe
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { addProviderAccounts, beginProviderOAuth, deleteProviderAccount, listProviderAccounts, openOiiOiiManualSignIn, refreshProviderAccount, updateProviderAccount, type ProviderAccount } from '../../services/api';
 import { useProviders } from '../../hooks/useProviders';
-import { providerById, providerLabel } from '../../utils/providers';
+import { accountProviders, providerLabel } from '../../utils/providers';
 
 const statusLabel: Record<string, string> = {
     available: '可用',
@@ -25,15 +25,14 @@ const statusTone: Record<string, string> = {
 statusTone.unknown = statusTone.disabled;
 statusTone.rate_limited = statusTone.low_quota;
 
-const providers = ['sousaku', 'hotgen', 'weavy', 'kavilo', 'oiioii', 'wavespeed', 'lovart'];
-const tokenManagedProviders = new Set(providers);
 const ACCOUNT_PROVIDER_STORAGE_KEY = 'proxycanvas.accounts.provider';
 const EMPTY_ACCOUNTS: ProviderAccount[] = [];
 
 function initialProvider() {
-    if (typeof window === 'undefined') return 'sousaku';
+    const providers = accountProviders().map((item) => item.id);
+    if (typeof window === 'undefined') return providers[0];
     const saved = window.localStorage.getItem(ACCOUNT_PROVIDER_STORAGE_KEY);
-    return saved && providers.includes(saved) ? saved : 'sousaku';
+    return saved && providers.includes(saved) ? saved : providers[0];
 }
 
 function formatCredits(value: number) {
@@ -50,7 +49,7 @@ function formatPlanLabel(value: unknown) {
     return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
 }
 
-function accountPlanTags(account: ProviderAccount) {
+function accountPlanTags(account: ProviderAccount, providers: string[]) {
     const providerName = String(account.provider || '').toLowerCase();
     const metadataPlan = formatPlanLabel(account.metadata?.package_level);
     const tags = [metadataPlan, ...(account.tags || []).map(formatPlanLabel)]
@@ -79,7 +78,10 @@ export function AccountsPage() {
     const [signingAccountId, setSigningAccountId] = useState<string | null>(null);
     const [deletingAccounts, setDeletingAccounts] = useState<Set<string>>(() => new Set());
     const { providers: runtimeProviders } = useProviders();
-    const useOAuth = providerById(runtimeProviders, provider)?.accountAuth === 'oauth';
+    const managed = useMemo(() => accountProviders(runtimeProviders), [runtimeProviders]);
+    const providers = managed.map((item) => item.id);
+    const current = managed.find((item) => item.id === provider);
+    const useOAuth = current?.accountAuth === 'oauth';
 
     useEffect(() => {
         window.localStorage.setItem(ACCOUNT_PROVIDER_STORAGE_KEY, provider);
@@ -135,15 +137,8 @@ export function AccountsPage() {
             }
             return;
         }
-        const promptText = provider === 'wavespeed'
-            ? '粘贴 WaveSpeed API Key，每行一个：'
-            : provider === 'weavy'
-            ? '粘贴 Weavy Firebase 登录态 JSON（IndexedDB 里的 authUser 对象或精简账号 JSON）：'
-            : provider === 'kavilo'
-                ? '粘贴 Kavilo Clerk curl capture 或精简账号 JSON（client_token + session_id，可带 referral_code）：'
-                : provider === 'oiioii'
-                    ? '粘贴 OiiOii Supabase 登录态 JSON（sb-spb-auth-token）或精简账号 JSON：'
-                    : `粘贴 ${providerLabel(provider, runtimeProviders)} token，多个 token 可用换行、逗号或分号分隔：`;
+        const promptText = current?.accountPrompt ||
+            `粘贴 ${providerLabel(provider, runtimeProviders)} token，多个 token 可用换行、逗号或分号分隔：`;
         const tokens = window.prompt(promptText);
         if (!tokens?.trim()) return;
         setAdding(true);
@@ -188,7 +183,7 @@ export function AccountsPage() {
     };
 
     const handleToggleAccount = async (account: ProviderAccount) => {
-        if (!tokenManagedProviders.has(provider)) return;
+        if (!current) return;
         const disabled = account.status !== 'disabled';
         const response = await updateProviderAccount(account.id, { disabled }, provider);
         if (!response.success) {
@@ -199,7 +194,7 @@ export function AccountsPage() {
     };
 
     const handleRefreshAccount = async (account: ProviderAccount) => {
-        if (!tokenManagedProviders.has(provider)) return;
+        if (!current) return;
         setRefreshingAccountId(account.id);
         try {
             const response = await refreshProviderAccount(account.id, provider);
@@ -229,7 +224,7 @@ export function AccountsPage() {
     };
 
     const handleDeleteAccount = async (account: ProviderAccount) => {
-        if (!tokenManagedProviders.has(provider) || account.provider !== provider || currentProvider.current !== provider) return;
+        if (!current || account.provider !== provider || currentProvider.current !== provider) return;
         const key = `${provider}/${account.id}`;
         if (deletingAccounts.has(key)) return;
         setDeletingAccounts((items) => new Set(items).add(key));
@@ -320,7 +315,7 @@ export function AccountsPage() {
                 </div>
                 <button
                     onClick={() => void handleAddAccounts()}
-                    disabled={adding || !tokenManagedProviders.has(provider)}
+                    disabled={adding || !current}
                     className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--accent-primary)] px-3 py-2 text-sm text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     <Plus className="h-4 w-4" />
@@ -328,7 +323,7 @@ export function AccountsPage() {
                 </button>
                 <button
                     onClick={() => void load({ refresh: true })}
-                    disabled={refreshing || !tokenManagedProviders.has(provider)}
+                    disabled={refreshing || !current}
                     className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
@@ -392,7 +387,7 @@ export function AccountsPage() {
                     const total = Math.max(remaining, fixedTotal ?? (Number.isFinite(totalRaw) && totalRaw > 0 ? totalRaw : 224));
                     const percent = total > 0 ? Math.max(0, Math.min(100, Math.round((remaining / total) * 100))) : 0;
                     const meta = account.metadata || {};
-                    const planTags = accountPlanTags(account);
+                    const planTags = accountPlanTags(account, providers);
                     return (
                         <article key={account.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 transition-colors hover:border-[var(--text-muted)]">
                             <div className="mb-3 flex items-start justify-between gap-3">
@@ -439,7 +434,7 @@ export function AccountsPage() {
                                     <button
                                         className="rounded p-1.5 hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
                                         title="刷新此账号"
-                                        disabled={!tokenManagedProviders.has(provider) || !!refreshingAccountId}
+                                        disabled={!current || !!refreshingAccountId}
                                         onClick={() => void handleRefreshAccount(account)}
                                     >
                                         <RefreshCw className={`h-4 w-4 ${refreshingAccountId === account.id ? 'animate-spin' : ''}`} />
@@ -464,7 +459,7 @@ export function AccountsPage() {
                                     <button
                                         className="rounded p-1.5 hover:bg-[var(--bg-card-hover)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
                                         title={account.status === 'disabled' ? '启用账号' : '停用账号'}
-                                        disabled={!tokenManagedProviders.has(provider)}
+                                        disabled={!current}
                                         onClick={() => void handleToggleAccount(account)}
                                     >
                                         {account.status === 'disabled' ? <ToggleRight className="h-4 w-4" /> : <ToggleLeft className="h-4 w-4" />}
@@ -472,7 +467,7 @@ export function AccountsPage() {
                                     <button
                                         className="rounded p-1.5 hover:bg-[var(--bg-card-hover)] hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-40"
                                         title={meta.delete_blocked ? '账号仍绑定未完成任务，请先停用' : '删除账号'}
-                                        disabled={!tokenManagedProviders.has(provider) || !!meta.delete_blocked || deletingAccounts.has(`${provider}/${account.id}`)}
+                                        disabled={!current || !!meta.delete_blocked || deletingAccounts.has(`${provider}/${account.id}`)}
                                         onClick={() => void handleDeleteAccount(account)}
                                     >
                                         <Trash2 className="h-4 w-4" />

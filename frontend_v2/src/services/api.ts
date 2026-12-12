@@ -419,6 +419,8 @@ export interface RuntimeProvider {
     requestDefaults?: Record<string, unknown>;
     accountsManaged?: boolean;
     accountAuth?: string;
+    accountPrompt?: string;
+    badgeClass?: string;
 }
 
 export async function loadBackendSettings(): Promise<BackendSettings> {

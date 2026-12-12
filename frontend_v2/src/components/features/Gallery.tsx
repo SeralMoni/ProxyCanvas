@@ -667,7 +667,7 @@ export function Gallery() {
             selectionColor={gallerySelectionColor}
             tagColor={galleryTagColor}
             providerName={providerLabel(image.apiType, providers)}
-            providerBadge={providerBadgeClass(image.apiType)}
+            providerBadge={providerBadgeClass(image.apiType, providers)}
             providerBadgeStyle={providerBadgeStyle(image.apiType, providers)}
             onSelect={handleSelect}
             onContextMenu={handleCardContextMenu}

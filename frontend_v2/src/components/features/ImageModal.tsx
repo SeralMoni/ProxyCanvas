@@ -435,7 +435,7 @@ export function ImageModal({ image: initialImage, onClose, images = [], onNaviga
                             <div className="flex justify-between">
                                 <span className="text-[var(--text-muted)]">API</span>
                                 <span
-                                    className={`px-2 py-0.5 rounded text-xs ${providerBadgeClass(image.apiType)}`}
+                                    className={`px-2 py-0.5 rounded text-xs ${providerBadgeClass(image.apiType, providers)}`}
                                     style={providerBadgeStyle(image.apiType, providers)}
                                 >
                                     {providerLabel(image.apiType, providers)}

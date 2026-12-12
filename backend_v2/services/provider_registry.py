@@ -14,7 +14,7 @@ import config
 
 ProviderChangeListener = Callable[[], None]
 
-_BUILTIN_ORDER = ["openai", "cliproxy", "sousaku", "hotgen", "weavy", "kavilo", "oiioii", "nanobanana2", "apimart", "wavespeed", "lovart"]
+_BUILTIN_ORDER = tuple(config.PROVIDER_CATALOG)
 _LISTENERS: list[ProviderChangeListener] = []
 _LOCK = threading.RLock()
 
@@ -74,7 +74,9 @@ def list_providers(*, include_disabled: bool = True) -> list[dict[str, Any]]:
 
 def provider_summary(provider_id: str, provider: dict[str, Any] | None = None) -> dict[str, Any]:
     provider = provider or get_provider(provider_id) or {}
-    account_managed = provider.get("type") in {"sousaku", "hotgen", "weavy", "kavilo", "oiioii", "wavespeed", "lovart"}
+    entry = config.PROVIDER_CATALOG.get(provider_id, {})
+    auth = config.account_auth(provider.get("type", ""))
+    account_managed = bool(auth)
     return {
         "id": provider_id,
         "label": provider.get("label", provider_id),
@@ -87,7 +89,9 @@ def provider_summary(provider_id: str, provider: dict[str, Any] | None = None) -
         "apiKeys": [] if account_managed else provider.get("apiKeys", []),
         "perKeyLimit": provider.get("perKeyLimit", 1),
         "accountsManaged": account_managed,
-        "accountAuth": provider.get("accountAuth", ""),
+        "accountAuth": auth,
+        "accountPrompt": entry.get("accountPrompt", ""),
+        "badgeClass": entry.get("badgeClass", ""),
         "uploadConcurrency": provider.get("uploadConcurrency", 4),
         "balanceCacheSeconds": provider.get("balanceCacheSeconds", 60),
         "defaultModel": provider.get("defaultModel", ""),
@@ -178,7 +182,7 @@ def update_provider(provider_id: str, payload: dict[str, Any]) -> dict[str, Any]
             provider["defaultModel"] = next_default_model
 
         guard = nullcontext()
-        if original.get("type") in {"wavespeed", "lovart"} and any(key in payload for key in ("apiKey", "apiKeys")):
+        if config.account_auth(original.get("type", "")) in {"apiKey", "oauth"} and any(key in payload for key in ("apiKey", "apiKeys")):
             raise ValueError("请在账号池管理账号凭据")
         if original.get("type") == "lovart" and any(
             key in payload and payload[key] != original.get(key) for key in ("type", "protocol", "baseUrl", "configPath")
@@ -318,9 +322,25 @@ def delete_provider(provider_id: str) -> None:
     reload_runtime_config()
 
 
+def account_services() -> dict[str, Any]:
+    # Lazy imports keep the service modules free to consult the registry.
+    from services.kavilo_accounts import KAVILO_ACCOUNT_SERVICE
+    from services.lovart_accounts import LOVART_ACCOUNTS
+    from services.oiioii_accounts import OIIOII_ACCOUNT_SERVICE
+    from services.wavespeed_accounts import WAVESPEED_ACCOUNT_SERVICE
+
+    return {
+        "kavilo": KAVILO_ACCOUNT_SERVICE,
+        "oiioii": OIIOII_ACCOUNT_SERVICE,
+        "wavespeed": WAVESPEED_ACCOUNT_SERVICE,
+        "lovart": LOVART_ACCOUNTS,
+    }
+
+
 def build_job_adapters(*, app: Any, endpoints: dict[str, Any], logger=None) -> dict[str, Any]:
     from services.jobs.providers import APIMartAdapter, FlaskEndpointAdapter, HotgenAdapter, KaviloAdapter, LovartAdapter, OiiOiiAdapter, OpenAICompatibleImageAdapter, OpenAITaskAdapter, SousakuAdapter, WeavyAdapter, WaveSpeedAdapter
 
+    account_adapters = {"weavy": WeavyAdapter, "kavilo": KaviloAdapter, "oiioii": OiiOiiAdapter}
     adapters: dict[str, Any] = {}
     for provider in list_providers(include_disabled=False):
         provider_id = provider["id"]
@@ -335,12 +355,8 @@ def build_job_adapters(*, app: Any, endpoints: dict[str, Any], logger=None) -> d
             adapters[provider_id] = SousakuAdapter(logger=logger)
         elif provider_type == "hotgen":
             adapters[provider_id] = HotgenAdapter(logger=logger)
-        elif provider_type == "weavy":
-            adapters[provider_id] = WeavyAdapter(provider, logger=logger)
-        elif provider_type == "kavilo":
-            adapters[provider_id] = KaviloAdapter(provider, logger=logger)
-        elif provider_type == "oiioii":
-            adapters[provider_id] = OiiOiiAdapter(provider, logger=logger)
+        elif provider_type in account_adapters:
+            adapters[provider_id] = account_adapters[provider_type](provider, logger=logger)
         elif provider_type == "openai-compatible" and provider_id not in {"openai", "cliproxy"}:
             adapters[provider_id] = OpenAICompatibleImageAdapter(provider_id, provider)
         elif provider_id == "cliproxy":

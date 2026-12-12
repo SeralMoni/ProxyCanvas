@@ -93,6 +93,8 @@ Lovart 从「运行中心 → 账号池」发起 OAuth 授权。WaveSpeed 的 AP
 - `config/sousaku_config.json`：Sousaku token、账号轮换和 credit 估算配置。
 - `config/lumalabs_config.json` 保存本机 LumaLabs 会话配置。
 
+内置渠道在 `config/provider_catalog.json` 按展示顺序登记。后端据此返回账号管理方式、添加提示与标签样式，并读取日志颜色。前端加载前使用同一份目录作为回退。运行时名称和自定义颜色仍以 Provider 配置为准。账号服务和任务适配器在 `backend_v2/services/provider_registry.py` 注册。
+
 Lovart、WaveSpeed 的预设分别保存在 `config/provider_presets/` 下。真实 API Key、Token 和 OAuth 凭据仅填写到本机，提交配置前保留无凭据的示例值。
 
 常用 provider 配置示例：

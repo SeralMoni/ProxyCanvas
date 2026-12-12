@@ -92,6 +92,7 @@ secrets.json
 # Live settings are private. Public templates live in config/defaults/.
 /config/*.json
 !/config/*.example.json
+!/config/provider_catalog.json
 data/*.sqlite
 data/*.sqlite-*
 gallery/

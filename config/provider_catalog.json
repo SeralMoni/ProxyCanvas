@@ -1,0 +1,69 @@
+{
+  "openai": {
+    "label": "ChatGPT2API",
+    "logColor": "95",
+    "badgeClass": "bg-green-500/20 text-green-400"
+  },
+  "cliproxy": {
+    "label": "CLIProxy",
+    "logColor": "96",
+    "badgeClass": "bg-red-500/20 text-red-400"
+  },
+  "sousaku": {
+    "label": "Sousaku",
+    "logColor": "93",
+    "badgeClass": "bg-cyan-500/20 text-cyan-400",
+    "accountAuth": "token"
+  },
+  "hotgen": {
+    "label": "Hotgen",
+    "logColor": "38;5;208",
+    "badgeClass": "bg-orange-500/20 text-orange-300",
+    "accountAuth": "token"
+  },
+  "weavy": {
+    "label": "Weavy",
+    "logColor": "38;5;213",
+    "badgeClass": "bg-pink-500/20 text-pink-300",
+    "accountAuth": "token",
+    "accountPrompt": "粘贴 Weavy Firebase 登录态 JSON（IndexedDB 里的 authUser 对象或精简账号 JSON）："
+  },
+  "kavilo": {
+    "label": "Kavilo",
+    "logColor": "38;5;141",
+    "badgeClass": "bg-violet-500/20 text-violet-300",
+    "accountAuth": "token",
+    "accountPrompt": "粘贴 Kavilo Clerk curl capture 或精简账号 JSON（client_token + session_id，可带 referral_code）："
+  },
+  "oiioii": {
+    "label": "OiiOii",
+    "logColor": "38;5;37",
+    "badgeClass": "bg-teal-500/20 text-teal-300",
+    "accountAuth": "token",
+    "accountPrompt": "粘贴 OiiOii Supabase 登录态 JSON（sb-spb-auth-token）或精简账号 JSON："
+  },
+  "nanobanana2": {
+    "label": "Nanobanana2",
+    "logColor": "92",
+    "badgeClass": "bg-purple-500/20 text-purple-400"
+  },
+  "apimart": {
+    "label": "APIMart",
+    "logColor": "94",
+    "badgeClass": "bg-blue-500/20 text-blue-400"
+  },
+  "wavespeed": {
+    "label": "WaveSpeed",
+    "logColor": "38;5;99",
+    "badgeClass": "bg-indigo-500/20 text-indigo-300",
+    "accountAuth": "apiKey",
+    "accountPrompt": "粘贴 WaveSpeed API Key，每行一个：",
+    "defaultConcurrency": 10
+  },
+  "lovart": {
+    "label": "Lovart",
+    "logColor": "38;5;204",
+    "accountAuth": "oauth",
+    "defaultConcurrency": 4
+  }
+}

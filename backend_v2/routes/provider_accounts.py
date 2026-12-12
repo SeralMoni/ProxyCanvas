@@ -6,11 +6,8 @@ from flask import Blueprint, current_app, jsonify, request
 
 import config
 
-from services.kavilo_accounts import KAVILO_ACCOUNT_SERVICE
-from services.lovart_accounts import LOVART_ACCOUNTS
+from services import provider_registry
 from services.lovart_mcp import LovartError
-from services.oiioii_accounts import OIIOII_ACCOUNT_SERVICE
-from services.wavespeed_accounts import WAVESPEED_ACCOUNT_SERVICE
 
 
 provider_accounts_bp = Blueprint("provider_accounts", __name__)
@@ -20,12 +17,7 @@ def _logger():
     return current_app.config.get("APIMART_LOG_EVENT")
 
 
-ACCOUNT_SERVICES = {
-    "kavilo": KAVILO_ACCOUNT_SERVICE,
-    "lovart": LOVART_ACCOUNTS,
-    "oiioii": OIIOII_ACCOUNT_SERVICE,
-    "wavespeed": WAVESPEED_ACCOUNT_SERVICE,
-}
+ACCOUNT_SERVICES = provider_registry.account_services()
 
 
 def _account_operation(provider, action):
@@ -124,7 +116,7 @@ def open_oiioii_manual_sign_in(account_id):
     """Open an isolated browser profile so the user can finish OiiOii sign-in/sign-in reward manually."""
     logger = _logger()
     try:
-        result = OIIOII_ACCOUNT_SERVICE.open_manual_sign_in(account_id, logger=logger)
+        result = ACCOUNT_SERVICES["oiioii"].open_manual_sign_in(account_id, logger=logger)
         if not result:
             return jsonify({"success": False, "error": {"message": "account not found"}}), 404
         return jsonify(result)

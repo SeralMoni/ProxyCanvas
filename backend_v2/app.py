@@ -148,18 +148,8 @@ LOG_COLORS = {
     "ERROR": "\033[31m",
 }
 SCOPE_COLORS = {
-    "APIMART": "\033[94m",
+    **{key.upper(): f"\033[{entry['logColor']}m" for key, entry in config.PROVIDER_CATALOG.items() if entry.get("logColor")},
     "CHATGPT2API": "\033[95m",
-    "NANOBANANA2": "\033[92m",
-    "CLIPROXY": "\033[96m",
-    "OPENAI": "\033[95m",
-    "SOUSAKU": "\033[93m",
-    "HOTGEN": "\033[38;5;208m",
-    "WEAVY": "\033[38;5;213m",
-    "KAVILO": "\033[38;5;141m",
-    "OIIOII": "\033[38;5;37m",
-    "WAVESPEED": "\033[38;5;99m",
-    "LOVART": "\033[38;5;204m",
     "COMFYUI": "\033[92m",
     "GALLERY": "\033[95m",
     "URL": "\033[33m",
@@ -544,14 +534,10 @@ from services.hotgen_provider import refresh_account_records as refresh_hotgen_a
 from services.hotgen_provider import refresh_account_records_for_tokens as refresh_hotgen_account_records_for_tokens
 from services.hotgen.account_pool import ACCOUNT_POOL as HOTGEN_ACCOUNT_POOL
 from services.weavy_account_pool import WEAVY_ACCOUNT_POOL
-from services.kavilo_accounts import KAVILO_ACCOUNT_SERVICE
-from services.wavespeed_accounts import WAVESPEED_ACCOUNT_SERVICE
-from services.lovart_accounts import LOVART_ACCOUNTS
 from services.jobs.providers.lovart import display_lovart_error
 from routes.provider_accounts import ACCOUNT_SERVICES
 from services.account_store import AccountStore
 from services.account_activity import refresh_accounts_async
-from services.oiioii_accounts import OIIOII_ACCOUNT_SERVICE
 
 app.register_blueprint(capabilities_bp)
 app.register_blueprint(files_bp)
@@ -3538,9 +3524,10 @@ if __name__ == '__main__':
             log_event("JOB", "Job Worker 未启用", "WARN")
         refresh_sousaku_accounts_async("startup")
         refresh_hotgen_accounts_async("startup")
-        refresh_accounts_async("wavespeed", WAVESPEED_ACCOUNT_SERVICE.refresh_at_startup, reason="startup", logger=log_event)
-        if provider_registry.is_enabled("lovart"):
-            refresh_accounts_async("lovart", LOVART_ACCOUNTS.refresh_at_startup, reason="startup", logger=log_event)
+        for provider_id, service in ACCOUNT_SERVICES.items():
+            refresh = getattr(service, "refresh_at_startup", None)
+            if callable(refresh) and provider_registry.is_enabled(provider_id):
+                refresh_accounts_async(provider_id, refresh, reason="startup", logger=log_event)
         log_event("STARTUP", "接口", method="GET", path="/api/balance", name="余额")
         log_event("STARTUP", "接口", method="POST", path="/api/jobs", name="后台任务入队")
         log_event("STARTUP", "接口", method="GET", path="/api/jobs", name="后台任务列表")

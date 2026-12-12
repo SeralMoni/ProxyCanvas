@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source "../../config/provider_catalog.json";
 
 /* Custom CSS Variables */
 :root {

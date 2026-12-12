@@ -1017,7 +1017,7 @@ function CustomProviderForm({ onReload }: { onReload: () => Promise<void> }) {
 
 function ProviderDetails({ provider, onReload }: { provider: RuntimeProvider; onReload: () => Promise<void> }) {
     const isWaveSpeed = provider.type === 'wavespeed';
-    const isManagedProvider = provider.type === 'sousaku' || provider.type === 'hotgen' || provider.type === 'weavy' || provider.type === 'kavilo' || provider.type === 'oiioii' || provider.accountAuth === 'oauth';
+    const isManagedProvider = Boolean(provider.accountsManaged && !isWaveSpeed);
     const isOpenAICompatible = provider.type === 'openai-compatible';
     const isBuiltIn = Boolean(provider.builtin);
     const canEditIdentity = !isBuiltIn;
