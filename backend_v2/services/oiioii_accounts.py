@@ -20,7 +20,7 @@ DEFAULT_PAYLOAD = {
     "auth_url": "https://spb.oiioii.ai/auth/v1",
     "accounts": [],
 }
-DEFAULT_PROFILE_ROOT = (
+DEFAULT_PROFILE_ROOT = Path(config.PROJECT_ROOT) / "runtime" / "browser-profiles" / "oiioii" if config.FROZEN else (
     Path(__file__).resolve().parents[2]
     / "scripts"
     / "auto_token_tool"

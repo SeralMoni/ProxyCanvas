@@ -230,6 +230,8 @@ def get_task(task_id: str) -> dict[str, Any]:
 def refresh_account_records() -> list[dict[str, Any]]:
     config_payload = json.loads(Path(config.SOUSAKU_CONFIG_PATH).read_text(encoding="utf-8-sig"))
     tokens = SousakuClient._normalize_tokens(config_payload.get("tokens") or config_payload.get("token"))
+    if not tokens:
+        return []
     client = create_sousaku_client(tokens=tokens)
     with _ACCOUNTS_FILE_LOCK:
         return client.save_account_records(include_token=True, include_raw=False)

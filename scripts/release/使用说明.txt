@@ -1,0 +1,11 @@
+ProxyCanvas  ·  Windows x64 免安装版
+
+将整个文件夹解压到可写位置，双击 ProxyCanvas.exe 即可打开默认浏览器。
+请保留 _internal 文件夹。首次使用请在设置和账号池中添加自己的服务与账号。
+使用 CLIProxyAPI、ChatGPT2API 等外部服务时，请先准备对应的服务地址。
+
+关闭网页后，后台任务仍会继续。双击程序可重新打开工作台。
+右键任务栏通知区域中的 ProxyCanvas 图标可以查看日志、打开图片目录或退出。
+
+更新前请先退出程序、备份用户数据。保留 config、data、gallery、runtime 以及自定义图片目录。
+仅替换 ProxyCanvas.exe 和整个 _internal 文件夹。请勿将运行过的目录分享给他人。

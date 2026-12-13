@@ -29,6 +29,18 @@ ProxyCanvas 是一个本地优先的 AI 图片生成工作台。它把 APIMart�
 
 ## 快速开始
 
+### Windows x64 免安装版
+
+[直接下载 Windows ZIP](https://github.com/SeralMoni/ProxyCanvas/releases/latest/download/ProxyCanvas-Windows-x64.zip) · [查看发行记录和 SHA256](https://github.com/SeralMoni/ProxyCanvas/releases)
+
+完整解压到可写目录，双击 `ProxyCanvas.exe`。无需安装 Python、Node.js 或 npm。程序仅在本机监听，默认使用 5700 端口，被占用时自动换端口。再次双击可重新打开浏览器。关闭网页后任务继续运行，从系统托盘退出程序。
+
+首次使用请配置自己的渠道与账号。CLIProxyAPI、ChatGPT2API 等独立服务仍需自行提供。发行版不包含开发用的独立账号导入脚本或 Playwright 浏览器。
+
+更新前退出程序并备份数据。替换 `ProxyCanvas.exe` 和整个 `_internal` 目录，保留 `config`、`data`、`gallery`、`runtime` 和自定义保存目录。请勿分享运行过的目录，其中可能含有个人凭据和作品。
+
+### 从源码运行
+
 环境要求：
 
 - Python 3.10+
@@ -76,7 +88,13 @@ npm run preview
 后端: http://localhost:5700
 ```
 
-Windows 用户也可以在安装依赖后运行 `start.bat`。脚本会启动 ProxyCanvas 后端，并以 `npm run build && npm run preview` 启动前端；如果配置了 CLIProxyAPI 或 ChatGPT2API 路径，也会一并启动对应服务。
+Windows 用户也可以在安装依赖后运行 `start.bat`。脚本会启动后端，构建前端并在就绪后打开实际监听地址。如果配置了 CLIProxyAPI 或 ChatGPT2API 路径，也会一并启动对应服务。
+
+### 构建和发布 Windows 版
+
+在 Windows x64 上准备 Git、Python 3.11 x64 和 Node.js 22，提交更改后在仓库根目录运行 `python scripts/release/build.py`。构建使用 Git HEAD 导出的源码、独立依赖环境和公开配置模板，启动验证通过后将 ZIP 和 SHA256 输出到 `dist/`。
+
+推送 `v` 开头的版本标签会触发 GitHub Actions，验证通过后发布到 Releases。在 Actions 中对分支手动运行可仅构建和下载产物。
 
 ## 配置
 

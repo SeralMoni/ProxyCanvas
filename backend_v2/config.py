@@ -9,16 +9,20 @@ from __future__ import annotations
 import copy
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_ROOT = os.path.dirname(BASE_DIR)
+FROZEN = getattr(sys, "frozen", False)
+PROJECT_ROOT = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(BASE_DIR)
+RESOURCE_ROOT = sys._MEIPASS if FROZEN else PROJECT_ROOT
+RESOURCE_CONFIG = Path(RESOURCE_ROOT) / "config"
 CONFIG_DIR = os.path.join(PROJECT_ROOT, "config")
 APP_SETTINGS_PATH = os.path.join(CONFIG_DIR, "app_settings.json")
 PROVIDERS_SETTINGS_PATH = os.path.join(CONFIG_DIR, "providers.json")
-PROVIDER_PRESETS_DIR = os.path.join(CONFIG_DIR, "provider_presets")
+PROVIDER_PRESETS_DIR = os.path.join(RESOURCE_CONFIG, "provider_presets")
 
 DEFAULT_SAVE_DIR = os.path.join(PROJECT_ROOT, "gallery")
 DEFAULT_SOUSAKU_CONFIG_PATH = os.path.join(CONFIG_DIR, "sousaku_config.json")
@@ -547,7 +551,7 @@ def _load_provider_presets() -> dict[str, Any]:
 
 
 # Public display and account capabilities, shared with the offline UI fallback.
-PROVIDER_CATALOG = json.loads((Path(CONFIG_DIR) / "provider_catalog.json").read_text(encoding="utf-8-sig"))
+PROVIDER_CATALOG = json.loads((RESOURCE_CONFIG / "provider_catalog.json").read_text(encoding="utf-8-sig"))
 PROVIDER_PRESETS = _load_provider_presets()
 DEFAULT_PROVIDERS_SETTINGS["providers"].update(PROVIDER_PRESETS)
 for _id, _entry in PROVIDER_CATALOG.items():
@@ -914,7 +918,8 @@ def apply_runtime_config() -> None:
 def _initialize_local_settings() -> None:
     """Seed missing settings once. Never replace existing local credentials."""
     directory = Path(CONFIG_DIR)
-    for template in (directory / "defaults").glob("*.json"):
+    directory.mkdir(parents=True, exist_ok=True)
+    for template in (RESOURCE_CONFIG / "defaults").glob("*.json"):
         target = directory / template.name
         if target.exists():
             continue

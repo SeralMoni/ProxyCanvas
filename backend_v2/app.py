@@ -518,7 +518,8 @@ MAX_FILE_SIZE = 10 * 1024 * 1024
 app = Flask(__name__)
 app.json.ensure_ascii = False
 app.json.compact = True
-CORS(app)
+if not config.FROZEN:
+    CORS(app)
 app.config["APIMART_LOG_EVENT"] = log_event
 
 from routes.capabilities import capabilities_bp
@@ -3507,6 +3508,22 @@ configure_job_provider_adapters()
 provider_registry.add_change_listener(configure_job_provider_adapters)
 
 
+def start_background_services():
+    interrupted_jobs = _JOB_STORE.mark_interrupted_jobs()
+    if interrupted_jobs:
+        log_event("JOB", "已清理上次中断任务", "WARN", count=interrupted_jobs)
+    if JOB_WORKER_ENABLED:
+        _JOB_WORKER.start()
+    else:
+        log_event("JOB", "Job Worker 未启用", "WARN")
+    refresh_sousaku_accounts_async("startup")
+    refresh_hotgen_accounts_async("startup")
+    for provider_id, service in ACCOUNT_SERVICES.items():
+        refresh = getattr(service, "refresh_at_startup", None)
+        if callable(refresh) and provider_registry.is_enabled(provider_id):
+            refresh_accounts_async(provider_id, refresh, reason="startup", logger=log_event)
+
+
 if __name__ == '__main__':
     import json as _json
     
@@ -3524,19 +3541,7 @@ if __name__ == '__main__':
         log_event("STARTUP", "后端启动", "OK", port=port, frontend_port=config.FRONTEND_PORT, port_file=_port_file, reload=config.BACKEND_USE_RELOADER)
         if port != config.SERVER_PORT:
             log_event("STARTUP", "端口被占用，已切换", "WARN", default=config.SERVER_PORT, actual=port)
-        interrupted_jobs = _JOB_STORE.mark_interrupted_jobs()
-        if interrupted_jobs:
-            log_event("JOB", "已清理上次中断任务", "WARN", count=interrupted_jobs)
-        if JOB_WORKER_ENABLED:
-            _JOB_WORKER.start()
-        else:
-            log_event("JOB", "Job Worker 未启用", "WARN")
-        refresh_sousaku_accounts_async("startup")
-        refresh_hotgen_accounts_async("startup")
-        for provider_id, service in ACCOUNT_SERVICES.items():
-            refresh = getattr(service, "refresh_at_startup", None)
-            if callable(refresh) and provider_registry.is_enabled(provider_id):
-                refresh_accounts_async(provider_id, refresh, reason="startup", logger=log_event)
+        start_background_services()
         log_event("STARTUP", "接口", method="GET", path="/api/balance", name="余额")
         log_event("STARTUP", "接口", method="POST", path="/api/jobs", name="后台任务入队")
         log_event("STARTUP", "接口", method="GET", path="/api/jobs", name="后台任务列表")
