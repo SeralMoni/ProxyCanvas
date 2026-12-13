@@ -81,16 +81,9 @@ if defined BACKEND_CONDA_ENV (
 timeout /t 3 /nobreak >nul
 
 echo Building and starting ProxyCanvas frontend in production mode...
-start "ProxyCanvas Frontend" cmd /k "cd /d ""%FRONTEND_DIR%"" && npm run build && npm run preview"
-
-timeout /t 5 /nobreak >nul
-
-echo Opening ProxyCanvas...
-start "" "http://localhost:5380"
+start "ProxyCanvas Frontend" cmd /k "cd /d ""%FRONTEND_DIR%"" && npm run build && npm run preview -- --open"
 
 echo.
-echo ProxyCanvas started.
-echo Frontend: http://localhost:5380
-echo Backend:  http://localhost:5700
+echo ProxyCanvas will open when the frontend is ready.
 echo.
 pause
