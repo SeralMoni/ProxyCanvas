@@ -19,8 +19,10 @@ SOURCES = [
 def build():
     if sys.platform != "win32" or sys.maxsize <= 2**32 or sys.version_info[:2] != (3, 11):
         raise SystemExit("Use Windows x64 and 64-bit Python 3.11.")
-    with tempfile.TemporaryDirectory(prefix="pc-build-") as directory:
-        tmp = Path(directory)
+    # Vite compares absolute paths. Expand Windows 8.3 aliases (RUNNER~1)
+    # before starting npm so Rollup sees the same root as the HTML entry.
+    with tempfile.TemporaryDirectory(prefix="pc-build-", dir=os.getenv("RUNNER_TEMP")) as directory:
+        tmp = Path(directory).resolve()
         src = tmp / "source"
         subprocess.run(["git", "archive", "-o", tmp / "src.zip", "HEAD", "--", *SOURCES],
                        cwd=ROOT, check=True)
